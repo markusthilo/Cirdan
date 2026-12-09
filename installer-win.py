@@ -10,6 +10,11 @@ from subprocess import (
 from classes.path import Path
 from classes.settings import Config
 
+CIRDAN_NAME = "Cirdan"
+CIRDAN_DESCRIPTION = "Copy to Import/Remote Directory Across Network"
+CIRDAN_DIR = "Cirdan"
+CIRDAN_EXE = "cirdan.exe"
+
 class Console:
 	"""Interactive console prompts"""
 
@@ -103,22 +108,14 @@ class RoboCopyMirror:
 			"/mir",
 			"/xd", ".*", "__pycache__",
 			"/xf", ".*",
+			"/NP"
 		]
 
-	def ensure_destination(self, echo: bool = True) -> None:
-		"""Create the destination directory (and parents) if missing"""
-		if not self.destination.is_dir():
-			if echo:
-				Console.info(f"Creating {self.destination}")
-			self.destination.mkdir(parents=True, exist_ok=True)
-
-	def run(self, echo: bool = True) -> int:
+	def run(self) -> int:
 		"""Run robocopy; stream stdout; raise RuntimeError on failure"""
-		self.ensure_destination(echo=echo)
 		startupinfo = STARTUPINFO()
 		startupinfo.dwFlags |= STARTF_USESHOWWINDOW
-		if echo:
-			Console.info(" ".join(self.cmd))
+		Console.info(" ".join(self.cmd))
 		proc = Popen(
 			self.cmd,
 			stdout=PIPE,
@@ -130,12 +127,11 @@ class RoboCopyMirror:
 		)
 		assert proc.stdout is not None
 		for line in proc.stdout:
-			if echo:
-				print(line, end="")
+			print(line, end="")
 		self.returncode = proc.wait()
 		if self.returncode is not None and self.returncode > self.SUCCESS_MAX:
 			err = proc.stderr.read() if proc.stderr else ""
-			if err and echo:
+			if err:
 				print(err, end="")
 			raise RuntimeError(f"robocopy failed with exit code {self.returncode}")
 		return self.returncode or 0
@@ -143,15 +139,10 @@ class RoboCopyMirror:
 class DesktopShortcut:
 	"""Windows .lnk shortcut on the user desktop"""
 
-	def __init__(
-		self,
-		target: Path,
-		name: str = "Cirdan",
-		description: str = "Cirdan",
-	) -> None:
+	def __init__(self, target: Path) -> None:
 		self.target = Path(target).resolve()
-		self.name = name
-		self.description = description
+		self.name = CIRDAN_NAME
+		self.description = CIRDAN_DESCRIPTION
 		if not self.target.is_file():
 			raise FileNotFoundError(f"Shortcut target not found: {self.target}")
 
@@ -254,7 +245,7 @@ class WinInstaller:
 
 	def __init__(self, source: Path | str, destination: Path | str) -> None:
 		self.source = Path(source)
-		self.destination = Path(destination)
+		self.destination = Path(destination).resolve()
 		self.cirdan_exe = self.destination.resolve() / "cirdan.exe"
 
 	@classmethod
@@ -278,10 +269,16 @@ class WinInstaller:
 
 	def ensure_destination(self) -> None:
 		"""Create the install directory if it does not exist"""
-		dest = self.destination.resolve()
-		if not dest.is_dir():
-			Console.info(f"Creating {dest}")
-			dest.mkdir(parents=True, exist_ok=True)
+		if self.destination.is_dir() and self.destination.name == CIRDAN_DIR:
+			return
+		if self.destination.name != CIRDAN_DIR:
+			self.destination /= CIRDAN_DIR
+			self.cirdan_exe = self.destination.resolve() / CIRDAN_EXE
+		if self.destination.is_file():
+			raise FileExistsError(f"Destination is a file: {self.destination}")
+		if not self.destination.is_dir():
+			Console.info(f"Creating {self.destination}")
+			self.destination.mkdir(parents=True, exist_ok=True)
 
 	def ensure_admin_if_needed(self, argv_args: list[str]) -> None:
 		"""If the target is not writable, re-launch elevated (UAC)"""

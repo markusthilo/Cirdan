@@ -8,6 +8,11 @@ from subprocess import run, CompletedProcess, DEVNULL
 from classes.path import Path
 from classes.settings import Config
 
+CIRDAN_DIR = "Cirdan"
+CIRDAN_NAME = "Cirdan"
+CIRDAN_SCRIPT = "cirdan.py"
+CIRDAN_ICON = "cirdan.png"
+
 class Console:
 	"""Interactive console prompts"""
 
@@ -39,21 +44,19 @@ class Sudo:
 	"""Run commands with sudo"""
 
 	@staticmethod
-	def run(cmd: list[str], echo: bool = True) -> CompletedProcess[str]:
+	def run(cmd: list[str]) -> CompletedProcess[str]:
 		"""Execute cmd under sudo; raise RuntimeError on failure"""
 		full = ["sudo", *cmd]
-		if echo:
-			Console.info(" ".join(full))
+		Console.info(" ".join(full))
 		result = run(full, text=True, encoding="utf-8", errors="replace", check=False)
 		if result.returncode != 0:
 			raise RuntimeError(f"Command failed ({result.returncode}): {' '.join(full)}")
 		return result
 
 	@staticmethod
-	def write_text(path: Path, text: str, echo: bool = True) -> None:
+	def write_text(path: Path, text: str) -> None:
 		"""Write text to path using sudo tee (stdout discarded so contents are not echoed)"""
-		if echo:
-			Console.info(f"sudo tee {path}")
+		Console.info(f"sudo tee {path}")
 		result = run(
 			["sudo", "tee", str(path)],
 			input=text,
@@ -107,27 +110,12 @@ class InstallCopy:
 		if result.returncode != 0:
 			raise RuntimeError(f"Command failed ({result.returncode}): {' '.join(cmd)}")
 
-	def ensure_destination(self, echo: bool = True) -> None:
-		"""Create the destination directory (and parents) if missing"""
-		if self.destination.is_dir():
-			return
-		if self.destination.exists():
-			raise NotADirectoryError(f"Destination is not a directory: {self.destination}")
-		if self.user_can_rw(self.destination):
-			if echo:
-				Console.info(f"Creating {self.destination}")
-			self.destination.mkdir(parents=True, exist_ok=True)
-			return
-		self.used_sudo = True
-		Sudo.run(["mkdir", "-p", str(self.destination)], echo=echo)
-
 	def run(self) -> None:
 		"""Create destination and copy source contents into it"""
-		self.ensure_destination()
 		# Trailing slash copies contents into destination (not a nested sourcedir/).
 		# Exclude __pycache__ and any name starting with a dot (.git, .gitignore, ...).
 		cmd = [
-			"rsync", "-a",
+			"rsync", "-a", "-v",
 			"--exclude", ".*",
 			"--exclude", "__pycache__",
 			f"{self.source}/",
@@ -138,18 +126,12 @@ class InstallCopy:
 class DesktopEntry:
 	"""Freedesktop application launcher (.desktop)"""
 
-	def __init__(
-		self,
-		install_dir: Path,
-		desktop_path: Path,
-		name: str = "Cirdan",
-		script_name: str = "cirdan.py",
-	) -> None:
-		self.install_dir = Path(install_dir)
-		self.desktop_path = Path(desktop_path)
-		self.name = name
-		self.script = self.install_dir / script_name
-		self.icon = self.install_dir / "icons" / "cirdan.png"
+	def __init__(self, install_dir: Path, desktop_path: Path) -> None:
+		self.install_dir = Path(install_dir).resolve()
+		self.desktop_path = Path(desktop_path).resolve()
+		self.name = CIRDAN_NAME
+		self.script = self.install_dir / CIRDAN_SCRIPT
+		self.icon = self.install_dir / "icons" / CIRDAN_ICON
 
 	@property
 	def content(self) -> str:
@@ -181,7 +163,7 @@ class LinInstaller:
 
 	def __init__(self, source: Path | str, destination: Path | str | None = None) -> None:
 		self.source = Path(source)
-		self.install_dir = Path(destination) if destination else self.DEFAULT_INSTALL_DIR
+		self.destination = Path(destination) if destination else self.DEFAULT_INSTALL_DIR
 		self.desktop_path = self.DESKTOP_PATH
 		self.used_sudo = False
 
@@ -205,18 +187,29 @@ class LinInstaller:
 		return cls(source, destination)
 
 	def ensure_destination(self) -> None:
-		"""Create the install directory if it does not exist"""
-		InstallCopy(self.source, self.install_dir).ensure_destination()
+		"""Create the destination directory (and parents) if missing"""
+		if self.destination.is_dir() and self.destination.name == CIRDAN_DIR:
+			return
+		if self.destination.name != CIRDAN_DIR:
+			self.destination /= CIRDAN_DIR
+		if self.destination.is_file():
+			raise FileExistsError(f"Destination is a file: {self.destination}")
+		if InstallCopy.user_can_rw(self.destination):
+			Console.info(f"Creating {self.destination}")
+			self.destination.mkdir(parents=True, exist_ok=True)
+		else:
+			self.used_sudo = True
+			Sudo.run(["mkdir", "-p", str(self.destination)])
 
 	def copy(self) -> None:
 		"""Copy source tree into the install directory (creates destination if needed)"""
-		install_copy = InstallCopy(self.source, self.install_dir)
+		install_copy = InstallCopy(self.source, self.destination)
 		install_copy.run()
 		self.used_sudo = install_copy.used_sudo
 
 	def install_desktop_entry(self) -> Path:
 		"""Create /usr/share/applications/cirdan.desktop"""
-		path = DesktopEntry(self.install_dir, self.desktop_path).create()
+		path = DesktopEntry(self.destination, self.desktop_path).create()
 		Console.info(f"Desktop entry created: {path}")
 		return path
 
@@ -235,7 +228,7 @@ class LinInstaller:
 		"""Full install flow"""
 		self.ensure_destination()
 		self.copy()
-		script = self.install_dir / "cirdan.py"
+		script = self.destination / CIRDAN_SCRIPT
 		if not script.is_file():
 			Console.info(f"Note: {script} not found after copy — check the source tree")
 		try:

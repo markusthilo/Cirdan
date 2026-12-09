@@ -10,16 +10,17 @@
  * A new tsv file starts with a header. An existing tsv file is appended to.
  * Stdout and stderr are UTF-8. Stdout prints the bytes written so far and the
  * number of copied files, separated by a space, and is flushed once a second.
- * Read and write errors are tolerated up to 20 each; the run aborts only when
- * either count goes past that. Size mismatches are recorded and never abort.
- * When any file fails, stderr ends with the write, read, and size-mismatch
- * counts. Stderr stays empty when the copy succeeds.
+ * Each failed read or write is retried up to 10 times with a one-second wait
+ * between attempts. Persistent read/write failures and size mismatches are
+ * logged to the tsv file and counted. The run aborts when the combined error
+ * count goes past 100. When any file fails, stderr ends with the write, read,
+ * and size-mismatch counts. Stderr stays empty when the copy succeeds.
  *
  * cl /O2 /utf-8 copymd5.c
  * x86_64-w64-mingw32-gcc -O2 -o copymd5.exe copymd5.c -lshell32
  */
 
-#define VERSION "1.0.0-2026-11-28"
+#define VERSION "1.0.1-2026-12-09"
 
 #define WIN32_LEAN_AND_MEAN
 #define _WIN32_WINNT 0x0601
@@ -43,8 +44,9 @@
 #define ALIGN_SIZE 4096u
 #define BLOCK_SIZE (512u << 20)
 #define MIN_BLOCK (1u << 20)
-#define IO_ATTEMPTS 3
-#define MAX_IO_ERRORS 20
+#define IO_ATTEMPTS 10
+#define IO_RETRY_WAIT_MS 1000u
+#define MAX_TOTAL_ERRORS 100
 #define MAX_TASKS 8
 
 static CRITICAL_SECTION g_out_lock;
@@ -472,11 +474,18 @@ static void drop_io(HANDLE file, struct io_slot *op)
 	op->pending = 0;
 }
 
+static void io_retry_wait(int attempt)
+{
+	if (attempt > 0)
+		Sleep(IO_RETRY_WAIT_MS);
+}
+
 static int retry_begin(HANDLE file, struct io_slot *op, int write, void *buf, DWORD len, ULONGLONG offset)
 {
 	int attempt;
 
 	for (attempt = 0; attempt < IO_ATTEMPTS; attempt++) {
+		io_retry_wait(attempt);
 		if (begin_io(file, op, write, buf, len, offset))
 			return 1;
 	}
@@ -490,6 +499,7 @@ static int retry_end(HANDLE file, struct io_slot *op, int write, void *buf, DWOR
 	if (end_io(file, op))
 		return 1;
 	for (attempt = 1; attempt < IO_ATTEMPTS; attempt++) {
+		io_retry_wait(attempt);
 		drop_io(file, op);
 		if (!begin_io(file, op, write, buf, len, offset))
 			continue;
@@ -520,7 +530,7 @@ static void report_errors(void)
 
 static void check_io_abort(void)
 {
-	if (g_read_errors > MAX_IO_ERRORS || g_write_errors > MAX_IO_ERRORS)
+	if (g_read_errors + g_write_errors + g_size_mismatches > MAX_TOTAL_ERRORS)
 		InterlockedExchange(&g_io_error, 1);
 }
 
@@ -593,14 +603,14 @@ static void write_result(const BYTE md5[16], LPCWSTR rel, ULONGLONG src_size, UL
 	int n, i, pos;
 	size_t len, cap;
 
-	if (kind == 1) {
+	if (kind == 1)
 		InterlockedIncrement64(&g_read_errors);
-		check_io_abort();
-	} else if (kind == 2) {
+	else if (kind == 2)
 		InterlockedIncrement64(&g_write_errors);
-		check_io_abort();
-	} else if (kind == 3)
+	else if (kind == 3)
 		InterlockedIncrement64(&g_size_mismatches);
+	if (kind == 1 || kind == 2 || kind == 3)
+		check_io_abort();
 	n = WideCharToMultiByte(CP_UTF8, 0, rel, -1, NULL, 0, NULL, NULL);
 	if (n <= 0) {
 		tsv_write_error();
@@ -713,6 +723,7 @@ static DWORD copy_tail(LPCWSTR src_path, LPCWSTR dst_path, ULONGLONG offset, DWO
 	}
 	pos.QuadPart = (LONGLONG)offset;
 	for (attempt = 0; attempt < IO_ATTEMPTS; attempt++) {
+		io_retry_wait(attempt);
 		got = 0;
 		if (SetFilePointerEx(src, pos, NULL, FILE_BEGIN)
 			&& ReadFile(src, tail, len, &got, NULL) && got == len)
@@ -724,6 +735,7 @@ static DWORD copy_tail(LPCWSTR src_path, LPCWSTR dst_path, ULONGLONG offset, DWO
 	}
 	md5_update(hash, tail, len);
 	for (attempt = 0; attempt < IO_ATTEMPTS; attempt++) {
+		io_retry_wait(attempt);
 		wrote = 0;
 		if (SetFilePointerEx(dst, pos, NULL, FILE_BEGIN)
 			&& WriteFile(dst, tail, len, &wrote, NULL) && wrote == len)
@@ -1054,6 +1066,7 @@ static DWORD hash_file(LPCWSTR src_path, LPVOID buf, DWORD xfer, BYTE md5out[16]
 
 		pos.QuadPart = (LONGLONG)at;
 		for (attempt = 0; attempt < IO_ATTEMPTS; attempt++) {
+			io_retry_wait(attempt);
 			got = 0;
 			if (SetFilePointerEx(src, pos, NULL, FILE_BEGIN)
 				&& ReadFile(src, buf, want, &got, NULL) && got == want)
@@ -1296,8 +1309,9 @@ static void help(void)
 		L"An existing tsv file is appended to.\n"
 		L"\n"
 		L"Stdout prints <bytes> <files> and is flushed once a second.\n"
-		L"Up to 20 read errors and 20 write errors are tolerated; the run aborts only when\n"
-		L"either count goes past that. Size mismatches are recorded and never abort.\n"
+		L"Each failed read or write is retried up to 10 times with a one-second wait between attempts.\n"
+		L"Persistent read/write failures and size mismatches are logged and counted.\n"
+		L"The run aborts when the combined error count goes past 100.\n"
 		L"When any file fails, stderr ends with:\n"
 		L"ERRORS occurred: <write> / <read> / <size mismatch> (WRITE ERRORS / READ ERRORS / SIZE MISMATCHES)\n"
 		L"The exit code is 0 when every file copies, and 1 when any read, write, size check,\n"
