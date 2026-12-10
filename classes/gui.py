@@ -240,10 +240,10 @@ class Gui(Tk):
 				use_mail = False
 			if use_mail:
 				self._send_mail = BooleanVar(value=self.settings.sendmail)
-				button = Checkbutton(frame, text=f"{self.labels.sendmail_button}:", variable=self.send_mail)
+				button = Checkbutton(frame, text=f"{self.labels.sendmail_button}:", variable=self._send_mail)
 				button.grid(row=0, column=0, sticky="w", padx=(0, self._pad))
 				Hovertip(button, self.labels.sendmail_tip)
-				entry = Entry(frame, textvariable=self.mail_to)
+				entry = Entry(frame, textvariable=self._mail_to)
 				entry.grid(row=0, column=1, sticky="we")
 				Hovertip(entry, self.labels.address_tip)
 				label = Label(frame, text=f"@{self.settings.domain}")
@@ -252,7 +252,7 @@ class Gui(Tk):
 				label = Label(frame, text=f"{self.labels.mail_subject}:")
 				label.grid(row=1, column=0, sticky="e", padx=(0, self._pad))
 				Hovertip(label, self.labels.mail_subject_tip)
-				entry = Entry(frame, textvariable=self.mail_subject)
+				entry = Entry(frame, textvariable=self._mail_subject)
 				entry.grid(row=1, column=1, columnspan=2, sticky="we")
 				Hovertip(entry, self.labels.mail_subject_tip)
 			else:

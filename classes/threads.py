@@ -93,8 +93,9 @@ class InsertSrcDirThread(BaseThread):
 					) and self._warning_yesno(self._labels.are_you_sure):
 						self._gui.source.blacklist = None
 						continue
-				self._gui.echo(self._gui.labels.aborted_source_check)
-				return
+				else:
+					self._gui.echo(self._gui.labels.aborted_source_check)
+					return
 		self._gui.source = self._source
 		self._gui.echo(self._gui.labels.added_source.replace("#", str(self._dir_path)))
 		if self._call_on_finish:
