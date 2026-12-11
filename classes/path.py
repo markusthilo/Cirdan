@@ -4,20 +4,26 @@
 from collections.abc import Generator, Callable
 from pathlib import Path as PathlibPath
 from time import strftime
+from sys import executable
 from classes.size import Size
 
 class Path(PathlibPath):
 	"""Methods to check and create paths"""
 
-	if not hasattr(PathlibPath, "copy"):	# pathlib.Path.copy exists from Python 3.14
-		def copy(self, destination: Path) -> Path:
-			"""Copy file to destination (Python < 3.14)"""
-			destination.write_bytes(self.read_bytes())
-			return destination
-
 	def __repr__(self) -> str:
 		"""Readable representation with forward slashes (do not use as_posix: it calls str())"""
 		return PathlibPath.__str__(self).replace("\\", "/")
+
+	@staticmethod
+	def app_directory() -> Path:
+		"""Get the application path"""
+		this_executable = Path(executable)
+		return Path(__file__).parent.parent if this_executable.name.startswith("python") else this_executable.parent
+
+	@staticmethod
+	def executable() -> Path:
+		"""Get the executable path"""
+		return Path(executable).resolve()
 
 	def append_name(self, name: str, use_strftime: bool = False) -> Path:
 		"""Append name to path; optionally expand strftime codes in name"""

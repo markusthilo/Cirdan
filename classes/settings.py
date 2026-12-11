@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+from time import strftime
 from typing import Any
 from sys import executable
 from platform import node, system
@@ -60,7 +61,7 @@ class Settings(Config):
 	"""User settings, configuration and labels"""
 
 	def __init__(self,
-		version: str = "2_Under_Construction",
+		version: str = strftime("2_Alpha_%Y-%m-%d"),
 		config: Path | None = None,
 		source_name: str | None = None,
 		destination_name: str | None = None,

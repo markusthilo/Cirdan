@@ -293,14 +293,12 @@ class Gui(Tk):
 			Hovertip(self._create_todo_button, self.labels.create_todo_tip)
 			self._quit_button = Button(frame, text=self.labels.quit, command=self._quit_app, state="disabled")
 			self._quit_button.pack(side="right", padx=(0, self._pad))
-			update = Update(self.settings.version, self.settings.update_path, self.settings.app_path)
 			### Update check ###
+			update = Update(self.settings.version, self.settings.update_path)
 			if update.new_version is not None:
 				msg = self.labels.update_info.replace("#1", f"{update.new_version}").replace("#2", f"{self.settings.update_path}")
 				self.prepare_dialog()
-				if update.installer_cmd is None:
-					showinfo(parent=self, title=self.labels.update_title, message=msg)
-				else:
+				if update.cmd:
 					if askyesno(
 						parent=self,
 						title=self.labels.update_title,
@@ -315,6 +313,8 @@ class Gui(Tk):
 							msg = Log.error()
 							self.prepare_dialog()
 							showerror(parent=self, title=self.labels.error, message=f"{self.labels.update_error}:\n{msg}")
+				else:
+					showinfo(parent=self, title=self.labels.update_title, message=msg)
 			########################################################
 			if len(self.settings.accessible_destinations) < 1:
 				raise RuntimeError(self.labels.no_reachable_destination)

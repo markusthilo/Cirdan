@@ -2,23 +2,21 @@
 # -*- coding: utf-8 -*-
 
 from datetime import datetime
-from sys import executable as executable
 from shutil import which
 from classes.path import Path
 from platform import system
 from subprocess import Popen
 
-__executable__ = Path(executable)
-__system__ = system()
-if __system__ == "Windows":
+__windows__ = system() == "Windows"
+if __windows__:
 	from subprocess import CREATE_NEW_CONSOLE
 
 class Update:
 	"""Check for new version and start download if available"""
 
-	INSTALLER_EXE = "installer-win.exe"
-	INSTALLER_WIN = "installer-win.py"
-	INSTALLER_LIN = "installer-lin.py"
+	INSTALLER_EXE = "winstaller.exe"
+	INSTALLER_WIN = "winstaller.py"
+	INSTALLER_LIN = "linstaller.py"
 
 	@staticmethod
 	def _int(version: str) -> int:
@@ -37,63 +35,48 @@ class Update:
 		equivalent += date_equivalent
 		return equivalent
 
-	def __init__(self, this_version: str, dist_path: Path | str, install_path: Path | str) -> None:
+	def __init__(self, this_version: str, dist_path: Path | str) -> None:
 		"""Check for newer version"""
 		self.new_version: str | None = None
-		self._dist_path = Path(dist_path).resolve()
-		self._install_path = Path(install_path).resolve()
-		self._installer_cmd: list[str] | None = None
-		if self._install_path.as_posix().startswith("//"):
+		self._install_path = Path.app_directory()
+		if __windows__ and self._install_path.as_posix().startswith("//"):	# do not update if running from network share
 			return
+		self._dist_path = Path(dist_path).resolve()
+		self._exe = Path.executable()
 		try:
 			remote_version = self._dist_path.joinpath("version.txt").read_text(encoding="utf-8").strip()
 		except OSError:
 			return
 		self.new_version = remote_version if self._int(remote_version) > self._int(this_version) else None
-		if self.new_version is None:
-			return
-		self._installer_cmd = self._build_installer_cmd()
+		if self.new_version:
+			if __windows__:
+				if self._exe.name.lower().startswith("python"):
+					self.cmd = [self._exe, self._dist_path / self.INSTALLER_WIN]
+				else:
+					self.cmd = [self._dist_path / self.INSTALLER_EXE]
+			else:
+				self.cmd = [self._exe, self._dist_path / self.INSTALLER_LIN]
+			self.cmd.append(self._install_path)
+		else:
+			self.cmd = None
 
 	def _console_python(self) -> Path:
 		"""Python that can show a console; pythonw.exe cannot"""
-		if __executable__.name.lower().startswith("pythonw"):
-			console = __executable__.with_name("python.exe")
+		if self._exe.name.lower().startswith("pythonw"):
+			console = self._exe.with_name("python.exe")
 			if console.is_file():
 				return console
-			found = which("python")
-			if found:
-				return Path(found)
-		return __executable__
+			if python3 := which("python3"):
+				return Path(python3)
+		return self._exe
 
-	def _build_installer_cmd(self) -> list[str] | None:
-		"""Command that runs the installer and targets this installation"""
-		if __system__ == "Windows":
-			exe = self._dist_path / Update.INSTALLER_EXE
-			script = self._dist_path / Update.INSTALLER_WIN
-			running_python = __executable__.name.lower().startswith("python")
-			if not running_python and exe.is_file():
-				cmd = [f"{exe}"]
-			elif running_python and script.is_file():
-				cmd = [f"{self._console_python()}", f"{script}"]
-			else:
-				return None
-		else:
-			script = self._dist_path / Update.INSTALLER_LIN
-			if not script.is_file():
-				return None
-			cmd = [f"{__executable__}", f"{script}"]
-		cmd.append(f"{self._install_path}")
-		return cmd
-
-	@property
-	def installer_cmd(self) -> list[str] | None:
-		"""Installer command, or None when no installer is available"""
-		return self._installer_cmd
-
-	def install(self) -> Popen[bytes]:
+	def install(self) -> Popen[bytes]: 
 		"""Launch installer in its own console on Windows"""
-		if not self._installer_cmd:
-			raise RuntimeError("Installer command is not available")
-		if __system__ == "Windows":
-			return Popen(self._installer_cmd, creationflags=CREATE_NEW_CONSOLE)
-		return Popen(self._installer_cmd)
+		if __windows__:
+			if self._exe.name.lower().startswith("python"):
+				cmd = [self._exe, self._dist_path / self.INSTALLER_WIN]
+			else:
+				cmd = [self._dist_path / self.INSTALLER_EXE]
+			cmd.append(self._install_path)
+			return Popen[bytes](cmd, creationflags=CREATE_NEW_CONSOLE)
+		return Popen[bytes]([self._exe, self._dist_path / self.INSTALLER_LIN, str(self._install_path)])

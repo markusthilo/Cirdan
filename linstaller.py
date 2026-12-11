@@ -4,14 +4,10 @@
 from sys import argv, exit
 from os import R_OK, W_OK, X_OK, access
 from argparse import ArgumentParser
-from subprocess import run, CompletedProcess, DEVNULL
+from subprocess import run, CompletedProcess, list2cmdline
+from getpass import getpass
 from classes.path import Path
 from classes.settings import Config
-
-CIRDAN_DIR = "Cirdan"
-CIRDAN_NAME = "Cirdan"
-CIRDAN_SCRIPT = "cirdan.py"
-CIRDAN_ICON = "cirdan.png"
 
 class Console:
 	"""Interactive console prompts"""
@@ -32,52 +28,101 @@ class Console:
 		answer = input(f"{prompt} [{default_path}]: ").strip().strip('"')
 		return Path(answer) if answer else default_path
 
-	@staticmethod
-	def info(message: str) -> None:
-		print(message)
-
-	@staticmethod
-	def error(message: str) -> None:
-		print(message)
-
 class Sudo:
 	"""Run commands with sudo"""
 
 	@staticmethod
-	def run(cmd: list[str]) -> CompletedProcess[str]:
-		"""Execute cmd under sudo; raise RuntimeError on failure"""
-		full = ["sudo", *cmd]
-		Console.info(" ".join(full))
-		result = run(full, text=True, encoding="utf-8", errors="replace", check=False)
-		if result.returncode != 0:
-			raise RuntimeError(f"Command failed ({result.returncode}): {' '.join(full)}")
-		return result
+	def run(cmd: list[str], silent: bool = False) -> CompletedProcess[str]:
+		"""Execute cmd under sudo if necessary"""
+		stdout = DEVNULL if silent else None
+		res = run(cmd, text=True, encoding="utf-8", errors="replace", check=False, capture_output=True)
+		if res.returncode == 0:
+			return res.stdout.strip()
+		sudo_cmd = ["sudo", "-n"] + cmd
+		res = run(sudo_cmd, text=True, encoding="utf-8", errors="replace", check=False, stdout=stdout)
+		if res.returncode == 0:
+			return res.stdout.strip()
+		sudo_cmd = ["sudo", "-S", "-n"] + cmd
+		res = run(sudo_cmd,
+			input = getpass("Password for sudo: "),
+			text = True,
+			encoding = "utf-8",
+			errors = "replace",
+			check = False,
+			stdout = stdout
+		)
+		if res.returncode == 0:
+			return res.stdout.strip()
+		raise RuntimeError(f"The following command returned {res.returncode}: sudo {list2cmdline(cmd)}")
+
+	@staticmethod
+	def write_ok(path: Path) -> bool:
+		"""True when the userhas write access to path"""
+		current = Path(path)
+		if not current.exists():
+			while not current.exists():
+				parent = current.parent
+				if parent == current:
+					return False
+				current = parent
+			return current.is_dir() and access(current, R_OK | W_OK | X_OK)
+		if not current.is_dir() or not access(current, R_OK | W_OK | X_OK):
+			return False
+		try:
+			for child in current.rglob("*"):
+				if child.is_dir() and not child.is_symlink() and not access(child, W_OK | X_OK):
+					return False
+		except OSError:
+			return False
+		return True
 
 	@staticmethod
 	def write_text(path: Path, text: str) -> None:
 		"""Write text to path using sudo tee (stdout discarded so contents are not echoed)"""
-		Console.info(f"sudo tee {path}")
-		result = run(
-			["sudo", "tee", str(path)],
-			input=text,
-			text=True,
-			encoding="utf-8",
-			errors="replace",
-			stdout=DEVNULL,
-			check=False,
+		res = run(["tee", path],
+			input = text,
+			text = True,
+			encoding = "utf-8",
+			errors = "replace",
+			check = False,
+			capture_output=True
 		)
-		if result.returncode != 0:
-			raise RuntimeError(f"sudo tee failed for {path}")
+		if res.returncode == 0:
+			return res.stdout.strip()
+		res = run(["sudo", "-n", "whoami"],
+			input = text,
+			text = True,
+			encoding = "utf-8",
+			errors = "replace",
+			check = False,
+			capture_output=True
+		)
+		if res.returncode == 0 and res.stdout.strip() == "root":
+			res = run(["sudo", "-n", "tee", path],
+				input = text,
+				text = True,
+				encoding = "utf-8",
+				errors = "replace",
+				check = False,
+				capture_output=True
+			)
+			if res.returncode == 0:
+				return res.stdout.strip()
+		password = getpass("Password for sudo: ")
+		res = run(["sudo", "-S", "-n", "whoami"],
+			input = f"{password}\n{text}",
+			text = True,
+			encoding = "utf-8",
+			errors = "replace",
+			check = False,
+			capture_output=True
+		)
+		if res.returncode == 0:
+			return res.stdout.strip() ==
+		raise OSError(f"Failed to write {path}")
 
-class InstallCopy:
-	"""Copy a source tree into an install directory with rsync -a, using sudo when needed"""
-
-	def __init__(self, source: Path, destination: Path) -> None:
-		self.source = Path(source).resolve()
-		self.destination = Path(destination)
-		self.used_sudo = False
-		if not self.source.is_dir():
-			raise NotADirectoryError(f"Source is not a directory: {self.source}")
+class Rsync:
+	"""Copy a source tree into an install directory with cp, using sudo when needed"""
 
 	@staticmethod
 	def user_can_rw(path: Path) -> bool:
@@ -100,6 +145,24 @@ class InstallCopy:
 			return False
 		return True
 
+	def __init__(self, source: Path, destination: Path) -> None:
+		self._source = Path(source).resolve()
+		if not self.source.is_dir():
+			raise NotADirectoryError(f"Source is not a directory: {self.source}")
+		self._destination = Path(destination)
+		self._cmd = ["rsync", "-a", "-v", "--exclude", ".*", "--exclude", "__pycache__", f"{self._source}/", f"{self._destination}/"]
+
+	@property
+	def cmd(self) -> list[str]:
+		"""Rsync command"""
+		return [
+			"rsync", "-a", "-v",
+			"--exclude", ".*"
+			"--exclude", "__pycache__",
+			f"{self.source}/",
+			f"{self.destination}/",
+		]
+,
 	def _run(self, cmd: list[str], use_sudo: bool) -> None:
 		if use_sudo:
 			self.used_sudo = True
@@ -158,6 +221,10 @@ class DesktopEntry:
 class LinInstaller:
 	"""Install Cirdan with cp -a and register a .desktop launcher"""
 
+	CIRDAN_DIR = "Cirdan"
+	CIRDAN_NAME = "Cirdan"
+	CIRDAN_SCRIPT = "cirdan.py"
+	CIRDAN_ICON = "cirdan.png"
 	DEFAULT_INSTALL_DIR = Path("/opt/Cirdan")
 	DESKTOP_PATH = Path("/usr/share/applications/cirdan.desktop")
 

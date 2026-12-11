@@ -6,7 +6,7 @@ __license__ = "GPL-3"
 __email__ = "markus.thilo@proton.me"
 __description__ = "Copy to Import/Remote Directory Across Network - a custom upload/copy tool"
 
-from sys import executable
+from time import strftime
 from sys import exit
 from traceback import format_exc
 from argparse import ArgumentParser
@@ -16,12 +16,6 @@ from classes.logger import Logger
 from classes.source import Source
 from classes.worker import Worker
 from classes.gui import Gui
-__executable__ = Path(executable)
-__app_path__ = (
-	Path(__file__).parent
-	if __executable__.name.startswith("python")
-	else __executable__.parent
-)
 
 if __name__ == "__main__":  # start here when run as application
 	### private functions for error handling ###
@@ -44,9 +38,9 @@ if __name__ == "__main__":  # start here when run as application
 			) from None
 	### end of private functions for error handling ###
 	try:
-		version = __app_path__.joinpath("version.txt").read_text(encoding="utf-8").strip()
+		version = Path.app_directory().joinpath("version.txt").read_text(encoding="utf-8").strip()
 	except FileNotFoundError:
-		version = "2"
+		version = strftime("2_Alpha_%Y-%m-%d")
 	argparser = ArgumentParser(description=__description__, epilog=f"Version: {version}, Author: {__author__}, Email: {__email__}, License: {__license__}")
 	argparser.add_argument("-c", "--config", type=Path, metavar="FILE",
 		help="Use the given config file instead of config.json in the application directory")

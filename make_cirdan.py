@@ -7,14 +7,14 @@ from classes.path import Path
 
 if __name__ == "__main__":
 	print("Removing existing executables")
-	for name in ("cirdan.exe", "installer-win.exe"):
+	for name in ("cirdan.exe", "winstaller.exe"):
 		path = Path(name)
 		if path.is_file():
 			path.unlink()
 	print("Launching PyInstaller")
 	PyInstaller.__main__.run(["--noconfirm", "make.spec"])
 	move("dist/cirdan.exe", "./")
-	move("dist/installer-win.exe", "./")
+	move("dist/winstaller.exe", "./")
 	print("Cleaning up")
 	for name in ("build", "dist", "__pycache__", "classes/__pycache__"):
 		path = Path(name)

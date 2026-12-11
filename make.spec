@@ -35,7 +35,7 @@ cirdan_exe = EXE(
 )
 
 installer_a = Analysis(
-    ['installer-win.py'],
+    ['winstaller.py'],
     pathex=[],
     binaries=[],
     datas=[],
@@ -54,7 +54,7 @@ installer = EXE(
     installer_a.binaries,
     installer_a.datas,
     [],
-    name='installer-win',
+    name='winstaller',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
