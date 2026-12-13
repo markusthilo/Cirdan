@@ -1,7 +1,6 @@
 {
     "paths": {
         "Windows": {
-            "executable_path": "$APP/cirdan.exe",
             "labels_path": "$APP/labels_de.json",
             "icon_path": "$APP/icons/cirdan.ico",
             "pixmap_path": "$APP/icons/cirdan.png",
@@ -14,7 +13,6 @@
             "import3_path": "P:/Cirdan/test/target/import3/"
         },
         "Linux": {
-            "executable_path": null,
             "labels_path": "$APP/labels_de.json",
             "icon_path": "$APP/icons/cirdan.ico",
             "pixmap_path": "$APP/icons/cirdan.png",
@@ -127,7 +125,12 @@
     "app": {
         "name": "Cirdan",
         "description": "Copy to Import/Remote Directory Across Network",
-        "dir": "Cirdan"
+        "dir": "Cirdan",
+        "exe": "cirdan.exe",
+        "script": "cirdan.py",
+        "icon": "icons/cirdan.ico",
+        "pixmap": "icons/cirdan.png",
+        "categories": "Utility;FileTransfer;"
     },
     "gui": {
         "pad_factor": 1,

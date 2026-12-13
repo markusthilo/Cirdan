@@ -43,7 +43,8 @@ class Elevation:
 		exe = Path.executable()
 		params = [__file__] if exe.name.lower().startswith("python") else list[str]()
 		params.append(str(destination))
-		if int(windll.shell32.ShellExecuteW(None, "runas", str(exe), list2cmdline(params), None, 1)) <= 32:
+		rc = int(windll.shell32.ShellExecuteW(None, "runas", str(exe), list2cmdline(params), None, 1))
+		if rc <= 32:
 			raise RuntimeError(f"Could not elevate (ShellExecuteW returned {rc})")
 		raise SystemExit(0)
 
@@ -64,11 +65,26 @@ class RoboCopyMirror:
 			"robocopy.exe", f"{self.source}", f"{self.destination}",
 			"/mir", "/np",
 			"/xd", ".*", "__pycache__", "test",
-			"/xf", ".*", "winstaller.exe"
+			"/xf", ".*"
 		]
+
+	def _unusable_on_windows(self) -> list[Path]:
+		"""Source names Windows cannot create"""
+		invalid = '<>:"/\\|?*'
+		found: list[Path] = []
+		for path in self.source.rglob("*"):
+			rel = path.relative_to(self.source)
+			if any(part.startswith(".") or part in {"__pycache__", "test"} for part in rel.parts):
+				continue
+			if any(ord(ch) < 32 or ch in invalid for ch in path.name):
+				found.append(rel)
+		return found
 
 	def run(self) -> int:
 		"""Run robocopy; stream stdout; raise RuntimeError on failure"""
+		if unusable := self._unusable_on_windows():
+			names = "\n".join(str(path) for path in unusable)
+			raise RuntimeError(f"Source names Windows cannot copy:\n{names}")
 		startupinfo = STARTUPINFO()
 		startupinfo.dwFlags |= STARTF_USESHOWWINDOW
 		print(f"Running: {list2cmdline(self.cmd)}")
@@ -138,14 +154,16 @@ Write-Output $shortcut.TargetPath
 	def __init__(self, target: Path, name: str, description: str, icon: Path) -> None:
 		self._target = Path(target).resolve()
 		if not self._target.is_file():
-			raise FileNotFoundError(f"Shortcut target not found: {self.target}")
+			raise FileNotFoundError(f"Shortcut target not found: {self._target}")
 		self._name = name
 		self._description = description
 		self._icon = icon
 		if not self._icon.is_file():
-			raise FileNotFoundError(f"Shortcut icon not found: {self.icon}") 
+			raise FileNotFoundError(f"Shortcut icon not found: {self._icon}")
 
-		self.script = f"""
+	@property
+	def script(self) -> str:
+		return f"""
 $desktop = [Environment]::GetFolderPath('Desktop')
 $shell = New-Object -ComObject WScript.Shell
 $lnkPath = Join-Path $desktop {DesktopShortcut._psq(self._name + '.lnk')}
@@ -190,20 +208,24 @@ class WinInstaller:
 			raise FileExistsError(self._settings.labels.dst_is_file.replace("#", str(self._destination)))
 		if self._destination.name != self._settings.app["dir"]:
 			self._destination /= self._settings.app["dir"]
-			self._cirdan_exe = self._destination / self._settings.app["exe"]
 		if Elevation.is_admin():
 			print(self._settings.labels.running_as_admin)
 		else:
 			if not Elevation.can_write(self._destination):
 				print(self._settings.labels.install_dir_needs_admin.replace("#", str(self._destination)))
-				if Ask.yesno(self._settings.labels.ask_restart_as_admin, default=True):
+				if Ask.yesno(
+					prompt = self._settings.labels.ask_restart_as_admin,
+					default = True,
+					yes = self._settings.labels.yes,
+					no = self._settings.labels.no
+				):
 					Elevation.relaunch(self._destination)
 				else:
 					raise PermissionError(self._settings.labels.aborting)
 		if not self._destination.is_dir():
 			self._destination.mkdir(parents=True, exist_ok=True)
 		RoboCopyMirror(self._settings.app_path, self._destination).run()
-		cirdan_exe = self._destination / self._settings.executable_path.name
+		cirdan_exe = self._destination / self._settings.app["exe"]
 		if not cirdan_exe.is_file():
 			raise FileNotFoundError(self._settings.labels.file_not_found.replace("#", str(cirdan_exe)))
 		current_lnk = DesktopShortcut.lnk_path(self._settings.app["name"])
@@ -212,16 +234,21 @@ class WinInstaller:
 				if current_target.resolve() == cirdan_exe:
 					print(self._settings.labels.shortcut_already_points.replace("#", str(cirdan_exe)))
 					return
-		if Ask.yesno(self._settings.labels.ask_create_shortcut, default=True):
+		if Ask.yesno(
+			prompt = self._settings.labels.ask_create_shortcut,
+			default = True,
+			yes = self._settings.labels.yes,
+			no = self._settings.labels.no
+		):
 			try:
-				lnk = DesktopShortcut(
+				DesktopShortcut(
 					cirdan_exe,
 					self._settings.app["name"],
 					self._settings.app["description"],
-					self._settings.icon_path
+					self._destination / self._settings.app["icon"]
 				).create()
-			except:
-				raise RuntimeError(f"{format_exc()}\n{settings.labels.error_creating_shortcut}")
+			except Exception as err:
+				raise RuntimeError(f"{err}\n{self._settings.labels.error_creating_shortcut}") from err
 
 if __name__ == "__main__":
 	settings = Settings()

@@ -37,11 +37,10 @@ if __name__ == "__main__":  # start here when run as application
 				)
 			) from None
 	### end of private functions for error handling ###
-	try:
-		version = Path.app_directory().joinpath("version.txt").read_text(encoding="utf-8").strip()
-	except FileNotFoundError:
-		version = strftime("2_Alpha_%Y-%m-%d")
-	argparser = ArgumentParser(description=__description__, epilog=f"Version: {version}, Author: {__author__}, Email: {__email__}, License: {__license__}")
+	argparser = ArgumentParser(
+		description = __description__,
+		epilog = f"Version: {Settings.get_version()}, Author: {__author__}, Email: {__email__}, License: {__license__}"
+	)
 	argparser.add_argument("-c", "--config", type=Path, metavar="FILE",
 		help="Use the given config file instead of config.json in the application directory")
 	argparser.add_argument("-d", "--destination", type=str, metavar="STRING",
@@ -71,7 +70,7 @@ if __name__ == "__main__":  # start here when run as application
 	argparser.add_argument("sources", nargs="*", help="Source directories or files", type=Path, metavar="DIRECTORY|FILE")
 	args = argparser.parse_args()
 	if args.version:
-		print(version)
+		print(Settings.get_version())
 		exit(0)
 	use_gui = args.gui or not args.sources
 	if args.path and not args.destination:
@@ -86,7 +85,6 @@ if __name__ == "__main__":  # start here when run as application
 		raise RuntimeError(msg) from None
 	try:	# handle startup error before logging
 		settings = Settings(
-			version,
 			config = args.config,
 			source_name = args.top,
 			destination_name = args.destination,

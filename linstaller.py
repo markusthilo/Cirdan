@@ -1,308 +1,194 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-from sys import argv, exit
-from os import R_OK, W_OK, X_OK, access
+from shutil import which
 from argparse import ArgumentParser
-from subprocess import run, CompletedProcess, list2cmdline, DEVNULL
+from subprocess import run
 from getpass import getpass
 from classes.path import Path
 from classes.settings import Settings
 from classes.console import Ask
 
-class Console:
-	"""Interactive console prompts"""
-
-	@staticmethod
-	def ask_yes_no(prompt: str, default: bool = False) -> bool:
-		"""Ask a yes/no question; empty input keeps default"""
-		suffix = " [Y/n] " if default else " [y/N] "
-		answer = input(prompt + suffix).strip().lower()
-		if not answer:
-			return default
-		return answer in ("y", "yes")
-
-	@staticmethod
-	def ask_path(prompt: str, default: Path | str) -> Path:
-		"""Ask for a path; empty input keeps default"""
-		default_path = Path(default)
-		answer = input(f"{prompt} [{default_path}]: ").strip().strip('"')
-		return Path(answer) if answer else default_path
-
 class Sudo:
 	"""Run commands with sudo"""
 
 	@staticmethod
-	def run(cmd: list[str], silent: bool = False) -> CompletedProcess[str]:
+	def run(cmd: list[str], prompt: str = "Password for sudo: ") -> str:
 		"""Execute cmd under sudo if necessary"""
-		stdout = DEVNULL if silent else None
-		res = run(cmd, text=True, encoding="utf-8", errors="replace", check=False, capture_output=True)
+		kwargs = dict(text=True, encoding="utf-8", errors="replace", check=False, capture_output=True)
+		res = run(cmd, **kwargs)
 		if res.returncode == 0:
 			return res.stdout.strip()
-		sudo_cmd = ["sudo", "-n"] + cmd
-		res = run(sudo_cmd, text=True, encoding="utf-8", errors="replace", check=False, stdout=stdout)
+		res = run(["sudo", "-n", *cmd], **kwargs)
 		if res.returncode == 0:
 			return res.stdout.strip()
-		sudo_cmd = ["sudo", "-S", "-n"] + cmd
-		res = run(sudo_cmd,
-			input = getpass("Password for sudo: "),
-			text = True,
-			encoding = "utf-8",
-			errors = "replace",
-			check = False,
-			stdout = stdout
-		)
+		res = run(["sudo", "-S", *cmd], input=f"{getpass(prompt, echo_char='*')}\n", **kwargs)
 		if res.returncode == 0:
 			return res.stdout.strip()
-		raise RuntimeError(f"The following command returned {res.returncode}: sudo {list2cmdline(cmd)}")
-
-	@staticmethod
-	def write_ok(path: Path) -> bool:
-		"""True when the userhas write access to path"""
-		current = Path(path)
-		if not current.exists():
-			while not current.exists():
-				parent = current.parent
-				if parent == current:
-					return False
-				current = parent
-			return current.is_dir() and access(current, R_OK | W_OK | X_OK)
-		if not current.is_dir() or not access(current, R_OK | W_OK | X_OK):
-			return False
-		try:
-			for child in current.rglob("*"):
-				if child.is_dir() and not child.is_symlink() and not access(child, W_OK | X_OK):
-					return False
-		except OSError:
-			return False
-		return True
-
-	@staticmethod
-	def write_text(path: Path, text: str) -> None:
-		"""Write text to path using sudo tee (stdout discarded so contents are not echoed)"""
-		res = run(["tee", path],
-			input = text,
-			text = True,
-			encoding = "utf-8",
-			errors = "replace",
-			check = False,
-			capture_output=True
-		)
-		if res.returncode == 0:
-			return res.stdout.strip()
-		res = run(["sudo", "-n", "whoami"],
-			input = text,
-			text = True,
-			encoding = "utf-8",
-			errors = "replace",
-			check = False,
-			capture_output=True
-		)
-		if res.returncode == 0 and res.stdout.strip() == "root":
-			res = run(["sudo", "-n", "tee", path],
-				input = text,
-				text = True,
-				encoding = "utf-8",
-				errors = "replace",
-				check = False,
-				capture_output=True
-			)
-			if res.returncode == 0:
-				return res.stdout.strip()
-		password = getpass("Password for sudo: ")
-		res = run(["sudo", "-S", "-n", "whoami"],
-			input = f"{password}\n{text}",
-			text = True,
-			encoding = "utf-8",
-			errors = "replace",
-			check = False,
-			capture_output=True
-		)
-		if res.returncode == 0:
-			return res.stdout.strip() ==
-		raise OSError(f"Failed to write {path}")
+		raise RuntimeError(f"Returncode: {res.returncode}\n{res.stderr}") from None
 
 class Rsync:
 	"""Copy a source tree into an install directory with cp, using sudo when needed"""
 
 	@staticmethod
-	def user_can_rw(path: Path) -> bool:
-		"""True when the user can replace path, including read-only files in a writable directory"""
-		current = Path(path)
-		if not current.exists():
-			while not current.exists():
-				parent = current.parent
-				if parent == current:
-					return False
-				current = parent
-			return current.is_dir() and access(current, R_OK | W_OK | X_OK)
-		if not current.is_dir() or not access(current, R_OK | W_OK | X_OK):
-			return False
-		try:
-			for child in current.rglob("*"):
-				if child.is_dir() and not child.is_symlink() and not access(child, W_OK | X_OK):
-					return False
-		except OSError:
-			return False
-		return True
+	def is_present() -> bool:
+		"""Return True if rsync is present"""
+		return which("rsync") is not None
 
 	def __init__(self, source: Path, destination: Path) -> None:
 		self._source = Path(source).resolve()
-		if not self.source.is_dir():
-			raise NotADirectoryError(f"Source is not a directory: {self.source}")
-		self._destination = Path(destination)
-		self._cmd = ["rsync", "-a", "-v", "--exclude", ".*", "--exclude", "__pycache__", f"{self._source}/", f"{self._destination}/"]
+		self._destination = Path(destination).resolve()
 
 	@property
 	def cmd(self) -> list[str]:
 		"""Rsync command"""
 		return [
 			"rsync", "-a", "-v",
-			"--exclude", ".*"
-			"--exclude", "__pycache__",
-			f"{self.source}/",
-			f"{self.destination}/",
-		]
-,
-	def _run(self, cmd: list[str], use_sudo: bool) -> None:
-		if use_sudo:
-			self.used_sudo = True
-			Sudo.run(cmd)
-			return
-		Console.info(" ".join(cmd))
-		result = run(cmd, text=True, encoding="utf-8", errors="replace", check=False)
-		if result.returncode != 0:
-			raise RuntimeError(f"Command failed ({result.returncode}): {' '.join(cmd)}")
-
-	def run(self) -> None:
-		"""Create destination and copy source contents into it"""
-		# Trailing slash copies contents into destination (not a nested sourcedir/).
-		# Exclude __pycache__ and any name starting with a dot (.git, .gitignore, ...).
-		cmd = [
-			"rsync", "-a", "-v",
 			"--exclude", ".*",
 			"--exclude", "__pycache__",
-			f"{self.source}/",
-			f"{self.destination}/",
+			"--exclude", "test",
+			f"{self._source}/",
+			f"{self._destination}/",
 		]
-		self._run(cmd, use_sudo=not self.user_can_rw(self.destination))
+
+	def run(self) -> None:
+		"""Run rsync command"""
+		if not self.is_present():
+			raise FileNotFoundError("rsync")
+		return Sudo.run(self.cmd)
 
 class DesktopEntry:
 	"""Freedesktop application launcher (.desktop)"""
 
-	def __init__(self, install_dir: Path, desktop_path: Path) -> None:
-		self.install_dir = Path(install_dir).resolve()
-		self.desktop_path = Path(desktop_path).resolve()
-		self.name = CIRDAN_NAME
-		self.script = self.install_dir / CIRDAN_SCRIPT
-		self.icon = self.install_dir / "icons" / CIRDAN_ICON
+	APPLICATIONS_DIR = Path("/usr/share/applications")
+	USER_APPLICATIONS_DIR = Path.home() / ".local" / "share" / "applications"
+	PIXMAPS_DIR = Path("/usr/share/pixmaps")
+	ENTRY_SUFFIX = ".desktop"
+
+	def __init__(self,
+		name: str,
+		comment: str,
+		command: str,
+		path: str,
+		icon: str
+	) -> None:
+		self._name = name
+		self._id = name.lower()
+		self._comment = comment
+		self._command = command
+		self._path = path
+		self._icon = Path(icon)
+
+	@property
+	def filename(self) -> str:
+		"""Desktop entry file name"""
+		return f"{self._id}{self.ENTRY_SUFFIX}"
+
+	@property
+	def path(self) -> Path:
+		"""System desktop entry path"""
+		return self.APPLICATIONS_DIR / self.filename
+
+	@property
+	def user_path(self) -> Path:
+		"""Per-user desktop entry path (KDE Kickoff watches this)"""
+		return self.USER_APPLICATIONS_DIR / self.filename
 
 	@property
 	def content(self) -> str:
+		"""Desktop entry content"""
 		return (
 			"[Desktop Entry]\n"
+			"Version=1.5\n"
 			"Type=Application\n"
-			"Version=1.0\n"
-			f"Name={self.name}\n"
-			"Comment=Copy to Import/Remote Directory Across Network\n"
-			f"Exec=python3 {self.script}\n"
-			f"Path={self.install_dir}\n"
-			f"Icon={self.icon}\n"
+			f"Name={self._name}\n"
+			f"Comment={self._comment}\n"
+			f"Exec={self._command}\n"
+			f"Path={self._path}\n"
+			f"Icon={self._id}\n"
 			"Terminal=false\n"
-			"Categories=Utility;FileTools;\n"
+			"Categories=Utility;\n"
 			"StartupNotify=true\n"
 		)
 
+	def _write(self, dest: Path, privileged: bool) -> None:
+		"""Write dest with fwrite, using sudo when dest is a system path"""
+		fwrite = Path.app_directory().joinpath("fwrite")
+		if not fwrite.is_file():
+			raise FileNotFoundError(fwrite)
+		cmd = [str(fwrite), self.content, str(dest)]
+		if privileged:
+			Sudo.run(cmd)
+			Sudo.run(["chmod", "644", str(dest)])
+		else:
+			dest.parent.mkdir(parents=True, exist_ok=True)
+			run(cmd, check=True)
+
+	def _install_icon(self) -> None:
+		"""Install the png as a named pixmap so KDE can resolve Icon="""
+		if not self._icon.is_file():
+			return
+		pixmap = self.PIXMAPS_DIR / f"{self._id}.png"
+		Sudo.run(["cp", "-f", str(self._icon), str(pixmap)])
+		Sudo.run(["chmod", "644", str(pixmap)])
+
+	def _refresh(self) -> None:
+		"""Rebuild application menus so KDE shows the new entry"""
+		if which("update-desktop-database"):
+			try:
+				Sudo.run(["update-desktop-database", "-q", str(self.APPLICATIONS_DIR)])
+			except RuntimeError:
+				pass
+			run(
+				["update-desktop-database", "-q", str(self.USER_APPLICATIONS_DIR)],
+				check=False, capture_output=True
+			)
+		for tool in ("kbuildsycoca6", "kbuildsycoca5"):
+			if which(tool):
+				run([tool], check=False, capture_output=True)
+				break
+
 	def create(self) -> Path:
-		"""Write the .desktop file (requires sudo for system paths)"""
-		Sudo.write_text(self.desktop_path, self.content)
-		Sudo.run(["chmod", "644", str(self.desktop_path)])
-		return self.desktop_path
+		"""Write the .desktop file for this user and system-wide"""
+		self._install_icon()
+		self._write(self.path, privileged=True)
+		self._write(self.user_path, privileged=False)
+		self._refresh()
+		return self.path
 
 class LinInstaller:
-	"""Install Cirdan with cp -a and register a .desktop launcher"""
+	"""Install by mirroring with rsync, optionally create a desktop entry"""
 
-	CIRDAN_DIR = "Cirdan"
-	CIRDAN_NAME = "Cirdan"
-	CIRDAN_SCRIPT = "cirdan.py"
-	CIRDAN_ICON = "cirdan.png"
-	DEFAULT_INSTALL_DIR = Path("/opt/Cirdan")
-	DESKTOP_PATH = Path("/usr/share/applications/cirdan.desktop")
+	PYTHON_CMD = "python3"
 
-	def __init__(self, source: Path | str, destination: Path | str | None = None) -> None:
-		self.source = Path(source)
-		self.destination = Path(destination) if destination else self.DEFAULT_INSTALL_DIR
-		self.desktop_path = self.DESKTOP_PATH
-		self.used_sudo = False
-
-	@classmethod
-	def from_argv(cls, args: list[str]) -> "LinInstaller":
-		"""Source comes from Config; one optional argument is the install directory"""
-		parser = ArgumentParser(
-			description="Install Cirdan by copying the source directory from config.json (update_path)",
-		)
-		parser.add_argument(
-			"destination",
-			nargs="?",
-			type=Path,
-			metavar="DIRECTORY",
-			help=f"Install directory. If omitted, you will be asked (default: {cls.DEFAULT_INSTALL_DIR})",
-		)
-		parsed = parser.parse_args(args)
-		source = Config().update_path
-		Console.info(f"Source: {source}")
-		destination = parsed.destination or Console.ask_path("Install directory", cls.DEFAULT_INSTALL_DIR)
-		return cls(source, destination)
-
-	def ensure_destination(self) -> None:
-		"""Create the destination directory (and parents) if missing"""
-		if self.destination.is_dir() and self.destination.name == CIRDAN_DIR:
-			return
-		if self.destination.name != CIRDAN_DIR:
-			self.destination /= CIRDAN_DIR
-		if self.destination.is_file():
-			raise FileExistsError(f"Destination is a file: {self.destination}")
-		if InstallCopy.user_can_rw(self.destination):
-			Console.info(f"Creating {self.destination}")
-			self.destination.mkdir(parents=True, exist_ok=True)
-		else:
-			self.used_sudo = True
-			Sudo.run(["mkdir", "-p", str(self.destination)])
-
-	def copy(self) -> None:
-		"""Copy source tree into the install directory (creates destination if needed)"""
-		install_copy = InstallCopy(self.source, self.destination)
-		install_copy.run()
-		self.used_sudo = install_copy.used_sudo
-
-	def install_desktop_entry(self) -> Path:
-		"""Create /usr/share/applications/cirdan.desktop"""
-		path = DesktopEntry(self.destination, self.desktop_path).create()
-		Console.info(f"Desktop entry created: {path}")
-		return path
-
-	def offer_desktop_entry(self) -> Path | None:
-		"""Offer the applications-menu launcher when the install used sudo"""
-		if not self.used_sudo:
-			return None
-		if not Console.ask_yes_no(
-			f"Create application menu entry ({self.desktop_path})?",
-			default=True,
-		):
-			return None
-		return self.install_desktop_entry()
+	def __init__(self, destination: Path | str, settings: Settings | None = None) -> None:
+		self._destination = Path(destination).resolve()
+		self._settings = settings or Settings()
 
 	def run(self) -> None:
 		"""Full install flow"""
-		self.ensure_destination()
-		self.copy()
-		script = self.destination / CIRDAN_SCRIPT
-		if not script.is_file():
-			Console.info(f"Note: {script} not found after copy — check the source tree")
-		try:
-			self.offer_desktop_entry()
-		except Exception as ex:
-			Console.error(f"Could not create desktop entry: {ex}")
+		if self._destination.is_file():
+			raise FileExistsError(self._settings.labels.dst_is_file.replace("#", str(self._destination)))
+		if self._destination.name != self._settings.app["dir"]:
+			self._destination /= self._settings.app["dir"]
+		if not self._destination.is_dir():
+			Sudo.run(["mkdir", "-p", str(self._destination)])
+		Rsync(self._settings.app_path, self._destination).run()
+		if Ask.yesno(
+			prompt = self._settings.labels.ask_create_desktop_entry,
+			default = True,
+			yes = self._settings.labels.yes,
+			no = self._settings.labels.no
+		):
+			python = which(self.PYTHON_CMD) or self.PYTHON_CMD
+			script = self._destination / self._settings.app["script"]
+			DesktopEntry(
+				self._settings.app["name"],
+				self._settings.app["description"],
+				f"{python} {script}",
+				f"{self._destination}",
+				f"{self._destination / self._settings.app['pixmap']}"
+			).create()
 
 if __name__ == "__main__":
 	settings = Settings()

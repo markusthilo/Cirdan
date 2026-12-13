@@ -102,10 +102,11 @@
     "install_by_mirroring": "Erstelle eine lokale Kopie von #",
     "install_dir_prompt": "Installationsverzeichnis (wenn nicht angegeben, wird gefragt)",
     "press_enter_to_close": "Eingabe/Enter, um den Installer zu schließen",
-    "ask_restart_as_admin": "Installer als Administrator neu starten?",
+    "ask_restart_as_admin": "Installer als Administrator neu starten? ([j]a/[n]ein, default: [j]) ",
     "aborting": "Abbruch",
-    "ask_create_shortcut": "Erstelle einen Desktop-Verknüpfung?",
+    "ask_create_shortcut": "Erstelle einen Desktop-Verknüpfung? ([j]a/[n]ein, default: [j]) ",
     "error_creating_shortcut": "Desktop-Verknüpfung konnte nicht erstellt werden",
-    "shortcut_already_points": "Desktop-Verknüpfung zeigt bereits auf #"
+    "shortcut_already_points": "Desktop-Verknüpfung zeigt bereits auf #",
+    "ask_create_desktop_entry": "Erstelle einen Desktop-Eintrag? ([j]a/[n]ein, default: [j]) "
 
 }

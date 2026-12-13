@@ -54,8 +54,15 @@ class Config:
 class Settings(Config):
 	"""User settings, configuration and labels"""
 
+	@staticmethod
+	def get_version() -> str:
+		"""Get version from version.txt"""
+		try:
+			return Path.app_directory().joinpath("version.txt").read_text(encoding="utf-8").strip()
+		except FileNotFoundError:
+			return strftime("2_Alpha_%Y-%m-%d")
+
 	def __init__(self,
-		version: str = strftime("2_Alpha_%Y-%m-%d"),
 		config: Path | None = None,
 		source_name: str | None = None,
 		destination_name: str | None = None,
@@ -67,7 +74,6 @@ class Settings(Config):
 		mail_subject: str | None = None,
 		user_log: Path | None = None
 	) -> None:
-		self.version = version
 		self.system = system()
 		self._repr_name = "Settings"
 		self.hostname = node()
@@ -128,6 +134,7 @@ class Settings(Config):
 		self.mail_subject = mail_subject or items.get("mail_subject") or self.mail["default-subject"]
 		self.gui_geometry = items.get("gui_geometry", "")
 		self.user_log = user_log
+		self.version = self.get_version()
 		self.id = f'{{\n  "hostname": "{self.hostname}",\n  "username": "{self.username}"\n}}'
 
 	def set_destination(self, destination_name: str | None) -> None:

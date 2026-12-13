@@ -102,10 +102,11 @@
     "install_by_mirroring": "Install Cirdan by mirroring #",
     "install_dir_prompt": "Install directory (if omitted, you will be asked)",
     "press_enter_to_close": "Press enter to close installer",
-    "ask_restart_as_admin": "Restart installer as administrator?",
+    "ask_restart_as_admin": "Restart installer as administrator? ([y]es/[n]o, default: [y]) ",
     "aborting": "Aborting",
-    "ask_create_shortcut": "Create a desktop shortcut?",
+    "ask_create_shortcut": "Create a desktop shortcut? ([y]es/[n]o, default: [y]) ",
     "error_creating_shortcut": "Could not create desktop shortcut",
-    "shortcut_already_points": "Desktop shortcut already points to #"
+    "shortcut_already_points": "Desktop shortcut already points to #",
+    "ask_create_desktop_entry": "Create a desktop entry? ([y]es/[n]o, default: [y]) "
 
 }
