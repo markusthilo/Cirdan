@@ -8,7 +8,7 @@ from tkinter.messagebox import askyesno
 from classes.worker import Worker
 from classes.logger import Logger as Log
 from classes.source import Source
-from classes.gimmicks import Cylon
+from classes.console import Cylon
 if TYPE_CHECKING:
 	from classes.gui import Gui
 	from classes.path import Path

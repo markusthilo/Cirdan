@@ -68,7 +68,7 @@ class Logger:
 		self.basic_info = (
 			f"{self._labels.hostname}: {self._settings.hostname}, "
 			f"{self._labels.username}: {self._settings.username}, "
-			f"{self._labels.title} v{self._settings.version}"
+			f"{self._settings.app["name"]} v{self._settings.version}"
 		)
 		self._logger = Logger._get_logger()
 		self._logger.setLevel(logging.DEBUG)

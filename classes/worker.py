@@ -8,7 +8,7 @@ from classes.logger import Logger as Log
 from classes.destination import Destination
 from classes.copymd5 import CopyMD5
 from classes.size import Size
-from classes.gimmicks import Rotator
+from classes.console import Rotator
 from classes.sendmail import SendMail
 if TYPE_CHECKING:
 	from classes.source import Source

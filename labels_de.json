@@ -1,5 +1,6 @@
 {
-    "title": "Copy to Import/Remote Directory Across Network",
+    "yes": "Ja",
+    "no": "Nein",
     "hostname": "Hostname",
     "username": "Username",
     "launched": "wurde gestartet",
@@ -76,7 +77,7 @@
     "not_a_directory": "# ist kein Verzeichnis",
     "not_a_valid_directory": "# ist kein gültiges Verzeichnis",
     "not_a_valid_argument": "# ist kein gültiges Argument",
-    "file_not_found": "Datei # nicht gefunden",
+    "file_not_found": "Datei nicht gefunden: #",
     "not_a_valid_file": "# ist keine gültige Datei",
     "path_too_long": "Pfad\n\n#1\n\nist zu lang: #2 Zeichen, maximal #3 sind zulässig",
     "blacklisted": "Unerlaubter Pfad (Blacklist):\n\n#1\n\nRegEx-Muster: \"#2\"",
@@ -88,10 +89,23 @@
     "aborted_source_check": "Quellverzeichnisprüfung wurde abgebrochen",
     "running": "Führe aus: #",
     "copy_progress": "Datei #1 von #2, #3 von #4, #5 kopiert",
-    "copy_error": "Fehler beim Kopieren der Datei #1: #2 Lesefehler, #3 Schreibfehler, #4 Dateigrößenabweichungen",
+    "copy_error": "Fehler beim Kopieren der Datei #1: #2 Lesefehler, #3 Schreibfehler,, #4 Dateigrößenabweichungen",
     "copy_finished": "Kopiervorgang abgeschlossen: #1 / #2 Datei(en), Schreibfehler: #3, Lesefehler: #4, Dateigrößenabweichungen: #5, sonstige Ausnahmen: #6, Dauer: #7",
     "problems": "Es traten Probleme auf",
     "running_warning": "Soll der laufende Prozess abgebrochen werden?",
     "killing_running": "Breche den laufenden Prozess ab",
-    "worker_killed": "Arbeitsprozess/Worker wurde beendet"
+    "worker_killed": "Arbeitsprozess/Worker wurde beendet",
+    "dst_is_file": "Zielverzeichnis ist eine existierende Datei: #",
+    "running_as_admin": "Nutze Administratorrechte",
+    "install_dir_needs_admin": "Installationsverzeichnis benötigt Administratorrechte: #",
+    "prompt_install_dir": "Installationsverzeichnis für Cirdan (Default: #)\n> ",
+    "install_by_mirroring": "Erstelle eine lokale Kopie von #",
+    "install_dir_prompt": "Installationsverzeichnis (wenn nicht angegeben, wird gefragt)",
+    "press_enter_to_close": "Eingabe/Enter, um den Installer zu schließen",
+    "ask_restart_as_admin": "Installer als Administrator neu starten?",
+    "aborting": "Abbruch",
+    "ask_create_shortcut": "Erstelle einen Desktop-Verknüpfung?",
+    "error_creating_shortcut": "Desktop-Verknüpfung konnte nicht erstellt werden",
+    "shortcut_already_points": "Desktop-Verknüpfung zeigt bereits auf #"
+
 }

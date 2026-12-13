@@ -3,7 +3,6 @@
 
 from time import strftime
 from typing import Any
-from sys import executable
 from platform import node, system
 from json import load, dump
 from getpass import getuser
@@ -11,25 +10,20 @@ from pprint import pformat
 from types import SimpleNamespace
 from classes.path import Path
 
-__executable__ = Path(executable)
-__app_path__ = (
-	Path(__file__).parent.parent
-	if __executable__.name.startswith("python")
-	else __executable__.parent
-)
 __system__ = system()
 
 class Config:
 	"""Load static configuration from file"""
 
 	def __init__(self, path: Path | str | None = None) -> None:
-		path = Path(path).resolve() if path else __app_path__.joinpath("config.json")
+		self.app_path = Path.app_directory()
+		path = Path(path).resolve() if path else self.app_path.joinpath("config.json")
 		self._repr_name = "Config"
 		with path.open(encoding="utf-8") as fp:
 			for key, value in load(fp).items():
 				if key == "paths":
 					for path_key, path_value in value[__system__].items():
-						self.__dict__[path_key] = self._resolve_path(path_value)
+						self.__dict__[path_key] = self._resolve_path(path_value) if path_value else None
 				else:
 					self.__dict__[key] = value
 
@@ -40,7 +34,7 @@ class Config:
 		if upper.startswith("$HOME/"):
 			return Path().home().joinpath(normalized[6:]).resolve()
 		if upper.startswith("$APP/"):
-			return __app_path__.joinpath(normalized[5:]).resolve()
+			return self.app_path.joinpath(normalized[5:]).resolve()
 		return Path(path_value).resolve()
 
 	def __repr__(self) -> str:
@@ -74,8 +68,7 @@ class Settings(Config):
 		user_log: Path | None = None
 	) -> None:
 		self.version = version
-		self.app_path = __app_path__
-		self.system = __system__
+		self.system = system()
 		self._repr_name = "Settings"
 		self.hostname = node()
 		try:

@@ -1,5 +1,6 @@
 {
-    "title": "Copy to Import/Remote Directory Across Network",
+    "yes": "Yes",
+    "no": "No",
     "hostname": "Hostname",
     "username": "Username",
     "launched": "has been launched",
@@ -76,7 +77,7 @@
     "not_a_directory": "# is not a directory",
     "not_a_valid_directory": "# is not a valid directory",
     "not_a_valid_argument": "# is not a valid argument",
-    "file_not_found": "File # not found",
+    "file_not_found": "File not found: #",
     "not_a_valid_file": "# is not a valid file",
     "path_too_long": "Path\n\n#1\n\nis too long: #2 characters; maximum allowed is #3",
     "blacklisted": "Path is restricted by blacklist:\n\n#1\n\nregex pattern: \"#2\"",
@@ -93,5 +94,18 @@
     "problems": "Problems occurred",
     "running_warning": "Abort the running process?",
     "killing_running": "Aborting the running process",
-    "worker_killed": "Worker process was terminated"
+    "worker_killed": "Worker process was terminated",
+    "dst_is_file":"Destination is an existing file: #",
+    "running_as_admin": "Running with administrator rights",
+    "install_dir_needs_admin": "Install directory needs administrator rights: #",
+    "prompt_install_dir": "Target directory to install Cirdan (default: #)\n> ",
+    "install_by_mirroring": "Install Cirdan by mirroring #",
+    "install_dir_prompt": "Install directory (if omitted, you will be asked)",
+    "press_enter_to_close": "Press enter to close installer",
+    "ask_restart_as_admin": "Restart installer as administrator?",
+    "aborting": "Aborting",
+    "ask_create_shortcut": "Create a desktop shortcut?",
+    "error_creating_shortcut": "Could not create desktop shortcut",
+    "shortcut_already_points": "Desktop shortcut already points to #"
+
 }

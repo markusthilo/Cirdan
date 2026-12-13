@@ -4,10 +4,11 @@
 from sys import argv, exit
 from os import R_OK, W_OK, X_OK, access
 from argparse import ArgumentParser
-from subprocess import run, CompletedProcess, list2cmdline
+from subprocess import run, CompletedProcess, list2cmdline, DEVNULL
 from getpass import getpass
 from classes.path import Path
-from classes.settings import Config
+from classes.settings import Settings
+from classes.console import Ask
 
 class Console:
 	"""Interactive console prompts"""
@@ -304,8 +305,24 @@ class LinInstaller:
 			Console.error(f"Could not create desktop entry: {ex}")
 
 if __name__ == "__main__":
-	try:
-		LinInstaller.from_argv(argv[1:]).run()
-	except Exception as ex:
-		raise SystemExit(str(ex)) from ex
-	exit(0)
+	settings = Settings()
+	parser = ArgumentParser(description=settings.labels.install_by_mirroring.replace("#", str(settings.app_path)))
+	parser.add_argument("destination", nargs="?", type=str, metavar="DIRECTORY", help=settings.labels.install_dir_prompt)
+	parsed = parser.parse_args()
+	if parsed.destination:
+		try:
+			destination = Path(parsed.destination.strip('"')).resolve()
+		except AttributeError:
+			destination = None
+	else:
+		destination = None
+	if not destination:
+		try:
+			destination = Ask.path(
+				prompt = settings.labels.prompt_install_dir.replace("#", str(settings.default_install_path)),
+				default = settings.default_install_path
+			)
+		except KeyboardInterrupt:
+			raise SystemExit(0)
+	LinInstaller(destination, settings).run()
+	raise SystemExit(0)

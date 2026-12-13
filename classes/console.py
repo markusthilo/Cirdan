@@ -4,6 +4,9 @@
 from time import sleep
 from threading import Thread, Event
 from collections.abc import Callable
+from sys import stderr
+from classes.path import Path
+from classes.settings import Settings
 
 class Rotator:
 	"""Rotating cursor"""
@@ -81,3 +84,31 @@ class IndicatorThread(Thread):
 	def kill(self) -> None:
 		"""Ask the indicator thread to stop"""
 		self._kill_event.set()
+
+class Ask:
+	"""Interactive console prompts"""
+
+	@staticmethod
+	def yesno(prompt: str = "Type [y]es or [n]o: ", default: bool | None = None, yes = "yes", no = "no") -> bool:
+		"""Ask a yes/no question; empty input keeps default"""
+		while True:
+			if answer := input(prompt).strip().lower():
+				if answer in (yes[0].lower(), yes.lower()):
+					return True
+				if answer in (no[0].lower(), no.lower()):
+					return False
+			if default is not None:
+				return default
+
+	@staticmethod
+	def path(prompt: str = "Enter path: ", default: Path | str | None = None) -> Path:
+		"""Ask for a path; empty input keeps default"""
+		default_path = Path(default).resolve() if default else None
+		while True:
+			if answer := input(prompt).strip().strip('"'):
+				try:
+					return Path(answer).resolve()
+				except ValueError:
+					continue
+			if default_path:
+				return default_path

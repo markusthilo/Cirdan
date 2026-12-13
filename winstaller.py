@@ -1,68 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-from os.path import normcase
 from sys import stderr
 from argparse import ArgumentParser
 from subprocess import Popen, PIPE, STARTUPINFO, STARTF_USESHOWWINDOW, run, CompletedProcess, list2cmdline
 from ctypes import windll
+from msvcrt import getwch, kbhit
+from time import monotonic, sleep
+from traceback import format_exc
+from classes.console import Ask
 from classes.path import Path
-
-class Console:
-	"""Interactive console prompts"""
-
-	@staticmethod
-	def ask_yes_no(prompt: str, default: bool = False) -> bool:
-		"""Ask a yes/no question; empty input keeps default"""
-		suffix = " [Y/n] " if default else " [y/N] "
-		answer = input(prompt + suffix).strip().lower()
-		if answer:
-			return answer in ("y", "yes")
-		return default
-
-	@staticmethod
-	def ask_path(prompt: str, default: Path | str) -> Path:
-		"""Ask for a path; empty input keeps default"""
-		default_path = Path(default)
-		answer = input(f"{prompt} [{default_path}]: ").strip().strip('"')
-		return Path(answer).resolve() if answer else default_path
-
-	@staticmethod
-	def input_timeout(prompt: str, timeout: float = 10) -> str:
-		"""Read one line. Return it on Enter, or '' when timeout seconds pass."""
-		from msvcrt import getwch, kbhit
-		from time import monotonic, sleep
-		print(prompt, end="", flush=True)
-		try:
-			kbhit()
-		except OSError:
-			sleep(timeout)
-			return ""
-		entered: list[str] = []
-		deadline = monotonic() + timeout
-		while monotonic() < deadline:
-			if not kbhit():
-				sleep(0.05)
-				continue
-			char = getwch()
-			if char in ("\x00", "\xe0"):
-				getwch()
-				continue
-			if char == "\x03":
-				raise KeyboardInterrupt
-			if char == "\b":
-				if entered:
-					entered.pop()
-					print("\b \b", end="", flush=True)
-				continue
-			if char in ("\r", "\n"):
-				print()
-				return "".join(entered)
-			if char.isprintable():
-				entered.append(char)
-				print(char, end="", flush=True)
-		print()
-		return ""
+from classes.settings import Settings
 
 class Elevation:
 	"""Windows UAC elevation helpers"""
@@ -232,74 +180,81 @@ Write-Output $lnkPath
 class WinInstaller:
 	"""Install by mirroring with robocopy, optionally create a desktop shortcut"""
 
-	CIRDAN_NAME = "Cirdan"
-	CIRDAN_DESCRIPTION = "Copy to Import/Remote Directory Across Network"
-	CIRDAN_DIR = "Cirdan"
-	CIRDAN_EXE = "cirdan.exe"
-	CIRDAN_ICON = "icons/cirdan.ico"
-	DEFAULT_INSTALL_DIR = Path("C:/Program Files/Cirdan")
-
-	def __init__(self, destination: Path | str) -> None:
-		self.source = Path.app_directory()
-		self.destination = Path(destination).resolve()
-		self.cirdan_exe = self.destination.resolve() / self.CIRDAN_EXE
+	def __init__(self, destination: Path | str, settings: Settings | None = None) -> None:
+		self._destination = Path(destination).resolve()
+		self._settings = settings or Settings()
 
 	def run(self) -> None:
 		"""Full install flow"""
-		if self.destination.is_file():
-			raise FileExistsError(f"Destination is an existing file: {self.destination}")
-		if self.destination.name != self.CIRDAN_DIR:
-			self.destination /= self.CIRDAN_DIR
-			self.cirdan_exe = self.destination / self.CIRDAN_EXE
+		if self._destination.is_file():
+			raise FileExistsError(self._settings.labels.dst_is_file.replace("#", str(self._destination)))
+		if self._destination.name != self._settings.app["dir"]:
+			self._destination /= self._settings.app["dir"]
+			self._cirdan_exe = self._destination / self._settings.app["exe"]
 		if Elevation.is_admin():
-			print("Running with administrator rights")
+			print(self._settings.labels.running_as_admin)
 		else:
-			if not Elevation.can_write(self.destination):
-				print(f"Install directory needs administrator rights: {self.destination}")
-				if Console.ask_yes_no("Restart installer as administrator?", default=True):
-					Elevation.relaunch(self.destination)
+			if not Elevation.can_write(self._destination):
+				print(self._settings.labels.install_dir_needs_admin.replace("#", str(self._destination)))
+				if Ask.yesno(self._settings.labels.ask_restart_as_admin, default=True):
+					Elevation.relaunch(self._destination)
 				else:
-					raise PermissionError(f"Cannot write to {self.destination} without administrator rights")
-		if not self.destination.is_dir():
-			print(f"Creating {self.destination}")
-			self.destination.mkdir(parents=True, exist_ok=True)
-		RoboCopyMirror(self.source, self.destination).run()
-		if not self.cirdan_exe.is_file():
-			raise FileNotFoundError(f"{self.cirdan_exe} not found — skipping desktop shortcut")
-		current_lnk = DesktopShortcut.lnk_path(self.CIRDAN_NAME)
+					raise PermissionError(self._settings.labels.aborting)
+		if not self._destination.is_dir():
+			self._destination.mkdir(parents=True, exist_ok=True)
+		RoboCopyMirror(self._settings.app_path, self._destination).run()
+		cirdan_exe = self._destination / self._settings.executable_path.name
+		if not cirdan_exe.is_file():
+			raise FileNotFoundError(self._settings.labels.file_not_found.replace("#", str(cirdan_exe)))
+		current_lnk = DesktopShortcut.lnk_path(self._settings.app["name"])
 		if current_lnk.is_file():
 			if current_target := DesktopShortcut.read_target(current_lnk):
-				if current_target.resolve() == self.cirdan_exe:
-					print(f"Desktop shortcut already points to {self.cirdan_exe}")
+				if current_target.resolve() == cirdan_exe:
+					print(self._settings.labels.shortcut_already_points.replace("#", str(cirdan_exe)))
 					return
-		if Console.ask_yes_no(f"Create a desktop shortcut to {self.CIRDAN_EXE}?", default=True):
+		if Ask.yesno(self._settings.labels.ask_create_shortcut, default=True):
 			try:
 				lnk = DesktopShortcut(
-					self.cirdan_exe,
-					self.CIRDAN_NAME,
-					self.CIRDAN_DESCRIPTION,
-					self.cirdan_exe.parent / self.CIRDAN_ICON
+					cirdan_exe,
+					self._settings.app["name"],
+					self._settings.app["description"],
+					self._settings.icon_path
 				).create()
-			except Exception as ex:
-				raise RuntimeError(f"Could not create desktop shortcut: {ex}")
-			print(f"Desktop shortcut created: {lnk}")
+			except:
+				raise RuntimeError(f"{format_exc()}\n{settings.labels.error_creating_shortcut}")
 
 if __name__ == "__main__":
-	parser = ArgumentParser(description=f"Install Cirdan by mirroring {Path.app_directory()}")
-	parser.add_argument("destination",
-		nargs = "?",
-		type = str,
-		metavar = "DIRECTORY",
-		help = f"Install directory. If omitted, you will be asked (default: {WinInstaller.DEFAULT_INSTALL_DIR})",
-	)
+	settings = Settings()
+	parser = ArgumentParser(description=settings.labels.install_by_mirroring.replace("#", str(settings.app_path)))
+	parser.add_argument("destination", nargs="?", type=str, metavar="DIRECTORY", help=settings.labels.install_dir_prompt)
 	parsed = parser.parse_args()
+	if parsed.destination:
+		try:
+			destination = Path(parsed.destination.strip('"')).resolve()
+		except AttributeError:
+			destination = None
+	else:
+		destination = None
+	if not destination:
+		try:
+			destination = Ask.path(
+				prompt = settings.labels.prompt_install_dir.replace("#", str(settings.default_install_path)),
+				default = settings.default_install_path
+			)
+		except KeyboardInterrupt:
+			raise SystemExit(0)
 	try:
-		destination = Path(parsed.destination.strip('"')).resolve()
-	except AttributeError:
-		destination = Console.ask_path("Install directory", Path(WinInstaller.DEFAULT_INSTALL_DIR).resolve())
+		WinInstaller(destination, settings).run()
+	except:
+		print(format_exc(), file=stderr)
+	print(settings.labels.press_enter_to_close)
+	entered: list[str] = []
+	deadline = monotonic() + 10
 	try:
-		WinInstaller(destination).run()
-	except Exception as ex:
-		print(ex, file=stderr)
-	Console.input_timeout("Press enter to close installer\n")
+		while monotonic() < deadline:
+			if kbhit() and getwch() in "\r\n":
+				raise SystemExit(0)
+			sleep(0.1)
+	except KeyboardInterrupt:
+		pass
 	raise SystemExit(0)

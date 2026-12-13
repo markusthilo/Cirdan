@@ -135,11 +135,11 @@ class Gui(Tk):
 		self.source_thread: InsertSrcDirThread | None = None
 		self.log_path: Path | None = self.settings.user_log
 		try:
-			self.title(f"{self.labels.title} v{self.settings.version}")
+			self.title(f"{self.settings.app["description"]} Version {self.settings.version}")
 			self.rowconfigure(0, weight=1)
 			self.rowconfigure(6, weight=20)
 			self.columnconfigure(1, weight=1)
-			self.iconphoto(True, PhotoImage(file=self.settings.icon_path))
+			self.iconphoto(True, PhotoImage(file=self.settings.pixmap_path))
 			self.protocol("WM_DELETE_WINDOW", self._quit_app)
 			font = nametofont("TkTextFont").actual()
 			font_family = font["family"]
