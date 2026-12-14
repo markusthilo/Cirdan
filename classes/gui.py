@@ -672,6 +672,11 @@ class Gui(Tk):
 		self._warning_state = "disabled"
 		self._warning()
 
+	def warn(self) -> None:
+		"""Enable visual warning"""
+		if self._warning_state == "disabled":
+			self._warning_state = "enable"
+
 	def _warning(self) -> None:
 		"""Show flashing warning"""
 		if self._warning_state == "enable":
@@ -702,7 +707,7 @@ class Gui(Tk):
 		self.log_path = None
 		if returncode:
 			self._info_text.configure(foreground=self.settings.gui["red_fg"], background=self.settings.gui["red_bg"])
-			self._warning_state = "enable"
+			self.warn()
 			self.prepare_dialog()
 			showerror(parent=self, title=self.labels.warning, message=f"{self.labels.problems}")
 		else:

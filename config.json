@@ -26,61 +26,45 @@
         }
     },
     "destinations": {
-        "Import 1": {"path": "import1_path", "todo": "selection"},
-        "Import 2": {"path": "import2_path", "todo": "static"},
-        "Import 3": {"path": "import3_path", "todo": "static"}
+        "Import 1": {"path": "import1_path", "todo": "options1"},
+        "Import 2": {"path": "import2_path", "todo": "options2"},
+        "Import 3": {"path": "import3_path", "todo": "options1"}
     },
     "todo": {
-        "static": {
-            "Only task": {
-                "task": "{\"task\": 0}",
-                "trigger_name": "ready.txt",
-                "todo_name": "todo.txt",
-                "meta_name": "%y%m%d_%H%M%S_metadata.json",
-                "delete_name": "not_ready.txt",
-                "do_something": true
-            },
-            "Do nothing": {
-                "task": null,
-                "trigger_name": "not_ready.txt",
-                "todo_name": null,
-                "meta_name": "%y%m%d_%H%M%S_metadata.json",
-                "delete_name": null,
-                "do_something": false
-            }
-        },
-        "selection": {
+        "options1": {
             "Task 1": {
-                "task": "{\"task\": 1}",
+                "upload_prefix": "~uploading~",
                 "trigger_name": "ready.txt",
                 "todo_name": "todo.txt",
                 "meta_name": "%y%m%d_%H%M%S_metadata.json",
                 "delete_name": "not_ready.txt",
-                "do_something": true
+                "check_box": true
             },
             "Task 2": {
-                "task": "{\"task\": 3}",
+                "upload_prefix": "~uploading~",
                 "trigger_name": "ready.txt",
                 "todo_name": "todo.txt",
                 "meta_name": "%y%m%d_%H%M%S_metadata.json",
                 "delete_name": "not_ready.txt",
-                "do_something": true
-            },
-            "Task 3": {
-                "task": "{\"task\": 3}",
-                "trigger_name": "ready.txt",
-                "todo_name": "todo.txt",
-                "meta_name": "%y%m%d_%H%M%S_metadata.json",
-                "delete_name": "not_ready.txt",
-                "do_something": true
+                "check_box": true
             },
             "Do nothing": {
-                "task": null,
+                "upload_prefix": "~uploading~",
                 "trigger_name": "not_ready.txt",
                 "todo_name": null,
                 "meta_name": "%y%m%d_%H%M%S_metadata.json",
                 "delete_name": null,
-                "do_something": false
+                "check_box": false
+            } 
+        },
+        "options2": {
+            "Task 1": {
+                "upload_prefix": "~uploading~",
+                "trigger_name": null,
+                "todo_name": null,
+                "meta_name": "%y%m%d_%H%M%S_metadata.json",
+                "delete_name": null,
+                "check_box": true
             }
         }
     },

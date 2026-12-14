@@ -76,6 +76,7 @@
     "missing_source": "Source directory missing",
     "not_a_directory": "# is not a directory",
     "not_a_valid_directory": "# is not a valid directory",
+	"skipping": "skipping",
     "not_a_valid_argument": "# is not a valid argument",
     "file_not_found": "File not found: #",
     "not_a_valid_file": "# is not a valid file",

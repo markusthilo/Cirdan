@@ -19,7 +19,7 @@ class Elevation:
 	def is_admin() -> bool:
 		"""True when the current process already has admin rights"""
 		try:
-			from ctypes import windll
+			#from ctypes import windll
 			return bool(windll.shell32.IsUserAnAdmin())
 		except (AttributeError, OSError):
 			return False
@@ -212,7 +212,8 @@ class WinInstaller:
 			print(self._settings.labels.running_as_admin)
 		else:
 			if not Elevation.can_write(self._destination):
-				print(self._settings.labels.install_dir_needs_admin.replace("#", str(self._destination)))
+				msg = self._settings.labels.install_dir_needs_admin.replace("#", str(self._destination))
+				print(msg)
 				if Ask.yesno(
 					prompt = self._settings.labels.ask_restart_as_admin,
 					default = True,
@@ -220,6 +221,7 @@ class WinInstaller:
 					no = self._settings.labels.no
 				):
 					Elevation.relaunch(self._destination)
+					raise PermissionError(msg)
 				else:
 					raise PermissionError(self._settings.labels.aborting)
 		if not self._destination.is_dir():
@@ -272,7 +274,9 @@ if __name__ == "__main__":
 			raise SystemExit(0)
 	try:
 		WinInstaller(destination, settings).run()
-	except:
+	except Exception as ex:
+		if isinstance(ex, PermissionError):
+			raise SystemExit(1)
 		print(format_exc(), file=stderr)
 	print(settings.labels.press_enter_to_close)
 	entered: list[str] = []

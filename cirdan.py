@@ -21,8 +21,10 @@ if __name__ == "__main__":  # start here when run as application
 	### private functions for error handling ###
 	def _check_for_error(rel_path, error):
 		"""Handle insertion error"""
-		if isinstance(error, int):
-			raise OSError(
+		if isinstance(error, Exception):
+			raise ValueError(error) from None
+		elif isinstance(error, int):
+			raise ValueError(
 				settings.labels.path_too_long.replace(
 					"#1", str(rel_path)).replace(
 					"#2", str(error)).replace(
@@ -30,7 +32,7 @@ if __name__ == "__main__":  # start here when run as application
 				)
 			) from None
 		elif isinstance(error, str):
-			raise OSError(
+			raise ValueError(
 				settings.labels.blacklisted.replace(
 					"#1", str(rel_path)).replace(
 					"#2", error

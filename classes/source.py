@@ -95,35 +95,35 @@ class Source:
 
 	def add_sub_dir(self, arg: Path | str, kill: Event | None = None) -> Generator[tuple[Path, int | str], None, None]:
 		"""Check directory tree; yield (path, length) or (path, blacklist pattern)"""
-		path = self.sub_dir(arg)
-		if not path:
-			raise ValueError(self._labels.not_a_valid_directory.replace("#", str(path)))
-		size = Size(0)
-		file_cnt = 0
-		counted_paths = {pattern: 0 for pattern in self.countlist.get_patterns()} if self.countlist else None
-		for abs_path, rel_path in path.rrglob("*"):
-			if kill and kill.is_set():
-				break
-			if self.blacklist:
-				if pattern := self.blacklist.search(rel_path):
-					yield abs_path, pattern
-			if self.max_path_length:
-				path_length = len(rel_path)
-				if path_length > self.max_path_length:
-					yield abs_path, path_length
-			if self.countlist:
-				if pattern := self.countlist.search(rel_path):
-					counted_paths[pattern] += 1
-			if abs_path.is_file():
-				file_size = abs_path.get_filesize()
-				size += file_size
-				self.size += file_size
-				file_cnt += 1
-				self.file_cnt += 1
-				yield abs_path, None
-		self.sub_dirs[path.name] = {"path": path, "size": size, "files": file_cnt}
-		if counted_paths:
-			self.sub_dirs[path.name]["paths_count"] = counted_paths
+		if path := self.sub_dir(arg):
+			size = Size(0)
+			file_cnt = 0
+			counted_paths = {pattern: 0 for pattern in self.countlist.get_patterns()} if self.countlist else None
+			for abs_path, rel_path in path.rrglob("*"):
+				if kill and kill.is_set():
+					break
+				if self.blacklist:
+					if pattern := self.blacklist.search(rel_path):
+						yield abs_path, pattern
+				if self.max_path_length:
+					path_length = len(rel_path)
+					if path_length > self.max_path_length:
+						yield abs_path, path_length
+				if self.countlist:
+					if pattern := self.countlist.search(rel_path):
+						counted_paths[pattern] += 1
+				if abs_path.is_file():
+					file_size = abs_path.get_filesize()
+					size += file_size
+					self.size += file_size
+					file_cnt += 1
+					self.file_cnt += 1
+					yield abs_path, None
+			self.sub_dirs[path.name] = {"path": path, "size": size, "files": file_cnt}
+			if counted_paths:
+				self.sub_dirs[path.name]["paths_count"] = counted_paths
+		else:
+			yield None, RuntimeWarning(self._labels.not_a_valid_directory.replace("#", str(arg)))
 
 	def rm_sub_dir(self, name: str) -> None:
 		"""Remove sub directory"""
@@ -162,6 +162,9 @@ class Source:
 			raise ValueError(self._labels.not_a_valid_directory.replace("#", str(path)))
 		self.name = self.top_dir_path.name
 		for path in self.top_dir_path.iterdir():
+			
+			print(f"DEBUG: {path=}")
+			
 			if path.is_dir():
 				for abs_path, value in self.add_sub_dir(path, kill):
 					yield abs_path, value

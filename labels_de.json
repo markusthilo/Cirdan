@@ -76,6 +76,7 @@
     "missing_source": "Quellverzeichnis fehlt",
     "not_a_directory": "# ist kein Verzeichnis",
     "not_a_valid_directory": "# ist kein gültiges Verzeichnis",
+	"skipping": "wird übersprungen",
     "not_a_valid_argument": "# ist kein gültiges Argument",
     "file_not_found": "Datei nicht gefunden: #",
     "not_a_valid_file": "# ist keine gültige Datei",

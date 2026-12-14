@@ -74,7 +74,11 @@ class InsertSrcDirThread(BaseThread):
 				return
 			self._gui.echo(self._indicator.get(), end="\r")
 			if error:
-				if isinstance(error, int):
+				if isinstance(error, Exception):
+					self._gui.echo(f"{self._gui.labels.warning}: {error}, {self._gui.labels.skipping}")
+					self._gui.warn()
+					continue
+				elif isinstance(error, int):
 					if self._warning_yesno(
 						f"{(self._gui.labels.path_too_long.replace(
 								"#1", str(rel_path)).replace(
