@@ -162,9 +162,6 @@ class Source:
 			raise ValueError(self._labels.not_a_valid_directory.replace("#", str(path)))
 		self.name = self.top_dir_path.name
 		for path in self.top_dir_path.iterdir():
-			
-			print(f"DEBUG: {path=}")
-			
 			if path.is_dir():
 				for abs_path, value in self.add_sub_dir(path, kill):
 					yield abs_path, value

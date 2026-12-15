@@ -6,7 +6,6 @@ __license__ = "GPL-3"
 __email__ = "markus.thilo@proton.me"
 __description__ = "Copy to Import/Remote Directory Across Network - a custom upload/copy tool"
 
-from time import strftime
 from sys import exit
 from traceback import format_exc
 from argparse import ArgumentParser
@@ -134,6 +133,8 @@ if __name__ == "__main__":  # start here when run as application
 					print(settings.labels.found_wishes.replace("#", "\n".join(matches)))
 				if missing:
 					raise FileNotFoundError(settings.labels.missing_wishes.replace("#", "\n".join(missing))) from None
+			if not source.name:
+				raise ValueError(settings.labels.error_inserting_source.replace("#", " ".str(args.sources))) from None
 			logger.add_remote(source)
 			if settings.user_log:
 				logger.add_user(settings.user_log)

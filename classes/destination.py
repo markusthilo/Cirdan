@@ -41,6 +41,11 @@ class Destination:
 		self.sub_dir_paths.sort(key=lambda path: path.name)
 		return self.sub_dir_paths
 
+	def get_tmp_dir(self, todo: dict, top_dir_name: str) -> Path | None:
+		"""Get temporary directory path"""
+		if prefix := todo.get("upload_prefix"):
+			return self.path / f"{prefix}{top_dir_name}"
+
 	def delete_trigger(self, todo: dict, top_dir_name: str) -> None:
 		"""Delete trigger file if given"""
 		if filename := todo.get("delete_name"):

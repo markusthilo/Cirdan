@@ -144,7 +144,7 @@ class Settings(Config):
 		self.destination_todos = self.todo.get(self.destinations[destination_name]["todo"]) if destination_name else None
 		self.destination_do_nothing = None
 		for todo, values in self.destination_todos.items():
-			if values.get("do_something") == False:
+			if values.get("check_box") == False:
 				self.destination_do_nothing = todo
 				break
 
@@ -155,7 +155,7 @@ class Settings(Config):
 	def get_todo(self) -> tuple[str | None, bool]:
 		"""Get selected todo and do_something"""
 		if self.destination_todos and self.selected_todo in self.destination_todos.keys():
-			return self.selected_todo, self.destination_todos[self.selected_todo]["do_something"]
+			return self.selected_todo, self.destination_todos[self.selected_todo]["check_box"]
 		else:
 			return None, False
 
