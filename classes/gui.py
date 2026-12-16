@@ -225,7 +225,12 @@ class Gui(Tk):
 			if todo:
 					self._todo_menu.set_menu(todo, *self.settings.destination_todos.keys())
 			elif self.settings.destination_name:
+				if len(self.settings.destination_todos) > 1:
 					self._todo_menu.set_menu(self.labels.select_todo, *self.settings.destination_todos.keys())
+				else:
+					only_todo, = self.settings.destination_todos
+					self._todo_menu.set_menu(only_todo, *self.settings.destination_todos.keys())
+					self._todo_boolean.set(True)
 			else:
 				self._todo_menu.set_menu(self.labels.select_destination_first)
 			### Mail ###
@@ -458,27 +463,35 @@ class Gui(Tk):
 		destination_name = self._destination_name.get()
 		if destination_name in self.settings.accessible_destinations:
 			self.settings.set_destination(destination_name)
-			self._todo_boolean.set(False)
-			self._todo_menu.set_menu(self.labels.select_todo, *self.settings.destination_todos.keys())
+			if len(self.settings.destination_todos) > 1:
+				self._todo_boolean.set(False)
+				self._todo_menu.set_menu(self.labels.select_todo, *self.settings.destination_todos.keys())
+			else:
+				only_todo, = self.settings.destination_todos
+				self._todo_boolean.set(True)
+				self._todo_menu.set_menu(only_todo, *self.settings.destination_todos.keys())
 
 	def _todo_selected(self, *_: object) -> None:
 		"""Set selected todo"""
-		if self.settings.destination_name:
+		if self.settings.destination_name and len(self.settings.destination_todos) > 1:
 			self.settings.set_todo(self._todo.get())
-			todo, do_something = self.settings.get_todo()
+			todo, check_box = self.settings.get_todo()
 			self._todo_menu.set_menu(todo, *self.settings.destination_todos.keys())
-			self._todo_boolean.set(do_something)
+			self._todo_boolean.set(check_box)
 
 	def _toggle_todo(self) -> None:
 		"""Toggle todo checkbox"""
-		checked = self._todo_boolean.get()
-		self._todo_boolean.set(False)
-		if self.settings.destination_name:
-			if checked:
-				self._todo_menu.tk.call("ttk::menubutton::Popdown", self._todo_menu)
-			else:
-				self.settings.set_todo(self.settings.destination_do_nothing)
-				self._todo_menu.set_menu(self.settings.destination_do_nothing, *self.settings.destination_todos.keys())
+		if len(self.settings.destination_todos) > 1:
+			checked = self._todo_boolean.get()
+			self._todo_boolean.set(False)
+			if self.settings.destination_name:
+				if checked:
+					self._todo_menu.tk.call("ttk::menubutton::Popdown", self._todo_menu)
+				else:
+					self.settings.set_todo(self.settings.destination_do_nothing)
+					self._todo_menu.set_menu(self.settings.destination_do_nothing, *self.settings.destination_todos.keys())
+		else:
+			self._todo_boolean.set(True)
 
 	def _open_todo_window(self) -> None:
 		"""Check destination to open todo dialog"""
