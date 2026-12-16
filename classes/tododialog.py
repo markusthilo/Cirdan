@@ -2,18 +2,17 @@
 # -*- coding: utf-8 -*-
 
 from typing import TYPE_CHECKING
-from tkinter import Toplevel, StringVar
+from tkinter import Toplevel, StringVar, TclError
 from tkinter.ttk import Frame, Label, Treeview, Scrollbar, Button, OptionMenu
 from tkinter.messagebox import showerror
 from idlelib.tooltip import Hovertip
 from classes.path import Path
 from classes.destination import Destination
-from classes.messagedialog import prepare_message_parent
 if TYPE_CHECKING:
 	from classes.gui import Gui
 
 class ToDoDialog(Toplevel):
-	"""ToDo dialog"""
+	"""Dialog to pick a halted destination subdir and a further-processing option."""
 
 	def __init__(self, gui: Gui) -> None:
 		# Do not name this `_root` — that shadows tkinter.Misc._root()
@@ -22,9 +21,17 @@ class ToDoDialog(Toplevel):
 		self._destination = Destination(self._gui.settings)
 		self._sub_dir_paths = self._destination.check_sub_dirs()
 		if not self._sub_dir_paths:
-			prepare_message_parent(self._gui)
-			showerror(parent=self._gui, title=self._labels.error, message=self._labels.no_sub_dirs_todo)
-			return
+			raise ValueError(self._labels.no_sub_dirs_todo)
+		todos_map = self._gui.settings.destination_todos
+		if not todos_map:
+			raise ValueError(self._labels.select_destination_first)
+		# Config uses check_box: true for real tasks, false for "Do nothing"
+		self._todos = tuple(
+			todo for todo, values in todos_map.items() if values.get("check_box")
+		)
+		if not self._todos:
+			raise ValueError(self._labels.todo_dialog_select)
+
 		super().__init__(self._gui)
 		self.title(self._labels.create_todo)
 		self.transient(self._gui)
@@ -50,11 +57,17 @@ class ToDoDialog(Toplevel):
 			except OSError:
 				continue
 			for path in entries:
-				if path.is_dir():
-					self._tree.insert(parent_iid, "end", text=f"\U0001F5C2 {path.name}", iid=f"{path}")
+				try:
+					if path.is_dir():
+						self._tree.insert(parent_iid, "end", text=f"\U0001F5C2 {path.name}", iid=f"{path}")
+				except OSError:
+					continue
 			for path in entries:
-				if path.is_file():
-					self._tree.insert(parent_iid, "end", text=f"\U0001F5C5 {path.name}", iid=f"{path}")
+				try:
+					if path.is_file():
+						self._tree.insert(parent_iid, "end", text=f"\U0001F5C5 {path.name}", iid=f"{path}")
+				except OSError:
+					continue
 		if len(self._destination.sub_dir_paths) == 1:
 			only = f"{self._destination.sub_dir_paths[0]}"
 			self._tree.selection_set(only)
@@ -67,23 +80,15 @@ class ToDoDialog(Toplevel):
 		frame = Frame(self)
 		frame.pack(fill="x", pady=(0, pad))
 		self._todo = StringVar()
-		todos = tuple(
-			todo for todo, values in self._gui.settings.destination_todos.items() if values.get("do_something")
-		)
-		if not todos:
-			self._prepare_dialog()
-			showerror(parent=self, title=self._labels.error, message=self._labels.todo_dialog_select)
-			self.after_idle(self.destroy)
-			return
-		if len(todos) > 1:
+		if len(self._todos) > 1:
 			element = OptionMenu(frame, self._todo)
-			element.set_menu(self._labels.todo_dialog_select, *todos)
+			element.set_menu(self._labels.todo_dialog_select, *self._todos)
 			element.configure(
-				width=max(len(self._labels.todo_dialog_select), *(len(todo) for todo in todos))
+				width=max(len(self._labels.todo_dialog_select), *(len(todo) for todo in self._todos))
 			)
 		else:
-			element = Label(frame, text=todos[0])
-			self._todo.set(todos[0])
+			element = Label(frame, text=self._todos[0])
+			self._todo.set(self._todos[0])
 		element.pack(side="left", padx=pad)
 		tip = getattr(self._labels, "todo_dialog_tip", None) or self._labels.todo_tip
 		Hovertip(element, tip)
@@ -91,8 +96,8 @@ class ToDoDialog(Toplevel):
 		Button(frame, text=self._labels.launch, command=self._create).pack(side="right", padx=pad)
 
 	def _prepare_dialog(self) -> None:
-		"""Map this window so the next message box stays in front of it"""
-		prepare_message_parent(self._gui)
+		"""Map the main window so the next message box stays in front of it"""
+		self._gui.prepare_dialog()
 
 	def _selected_sub_dir(self) -> Path | None:
 		"""Resolve tree selection to a top-level destination sub directory"""
@@ -111,11 +116,15 @@ class ToDoDialog(Toplevel):
 		return None
 
 	def _create(self) -> None:
-		"""Write meta and trigger files"""
+		"""Validate selection and ask the GUI to write trigger/todo files"""
 		selected_path = self._selected_sub_dir()
 		if selected_path is None:
 			self._prepare_dialog()
 			showerror(parent=self, title=self._labels.error, message=self._labels.select_todo_dir)
 			return
 		todo = self._todo.get()
+		if todo not in self._todos:
+			self._prepare_dialog()
+			showerror(parent=self, title=self._labels.error, message=self._labels.todo_dialog_select)
+			return
 		self._gui.create_todo(selected_path, self._destination, todo)

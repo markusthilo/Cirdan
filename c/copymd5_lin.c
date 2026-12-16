@@ -90,6 +90,8 @@ static void install_signal_handlers(void)
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGHUP, &sa, NULL);
+	/* Parent may close the progress pipe; keep exit codes 0/1/2 instead of SIGPIPE */
+	signal(SIGPIPE, SIG_IGN);
 }
 
 struct md5 {
@@ -426,11 +428,11 @@ static void drop_io(struct io_slot *op)
 	list = &op->cb;
 	ts.tv_sec = 0;
 	ts.tv_nsec = 100000000L;
+	/* Always wait out in-flight aio: cancel on regular files is often a no-op,
+	 * and leaving early would free buffers while the worker still uses them. */
 	while (aio_error(&op->cb) == EINPROGRESS) {
 		if (aio_suspend(&list, 1, &ts) != 0 && errno != EINTR && errno != EAGAIN)
-			break;
-		if (g_killed)
-			break;
+			usleep(100000);
 	}
 	aio_return(&op->cb);
 	op->pending = 0;
@@ -627,7 +629,6 @@ static int copy_file_mode(const char *src_path, const char *dst_path, void *buf[
 		goto done;
 	}
 	logical = (unsigned long long)st.st_size;
-	chmod(dst_path, 0666);
 	dst = open(dst_path, O_WRONLY | O_CREAT | O_TRUNC | extra, 0666);
 	if (dst < 0) {
 		*write_fail = 1;
@@ -1118,16 +1119,18 @@ static void *copy_task(void *param)
 				__sync_fetch_and_add(&g_files, 1);
 				write_result(md5, j->rel, copied, copied, 0);
 			}
-		} else if (write_fail && !hash_file(j->src, buf[0], xfer, md5, &copied)) {
-			unsigned long long dst_sz = 0;
+		} else if (!g_killed) {
+			if (write_fail && !hash_file(j->src, buf[0], xfer, md5, &copied)) {
+				unsigned long long dst_sz = 0;
 
-			file_size(j->dst, &dst_sz);
-			write_result(md5, j->rel, copied, dst_sz, 2);
-		} else {
-			unsigned long long src_sz = 0;
+				file_size(j->dst, &dst_sz);
+				write_result(md5, j->rel, copied, dst_sz, 2);
+			} else {
+				unsigned long long src_sz = 0;
 
-			file_size(j->src, &src_sz);
-			write_result(NULL, j->rel, src_sz, 0, 1);
+				file_size(j->src, &src_sz);
+				write_result(NULL, j->rel, src_sz, 0, 1);
+			}
 		}
 		free(j->src);
 		free(j->dst);
@@ -1495,7 +1498,8 @@ done:
 	if (g_tsv && fclose(g_tsv) != 0) {
 		g_tsv = NULL;
 		tsv_write_error();
-		rc = 1;
+		if (rc != 2)
+			rc = 1;
 	}
 	g_tsv = NULL;
 	free(dst_root);

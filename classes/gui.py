@@ -18,7 +18,6 @@ from classes.update import Update
 from classes.sendmail import SendMail
 from classes.threads import InsertSrcDirThread, InsertSourcesThread,WorkThread
 from classes.tododialog import ToDoDialog
-from classes.messagedialog import prepare_message_parent
 from classes.source import Source
 from classes.destination import Destination
 from classes.settings import Settings
@@ -35,8 +34,41 @@ class Gui(Tk):
 			pass
 
 	def prepare_dialog(self) -> None:
-		"""Map this window so the next message box stays in front of it"""
-		prepare_message_parent(self)
+		"""Map this window, then keep the next tk message box above it"""
+		try:
+			self.deiconify()
+			self.update()
+		except TclError:
+			return
+
+		pending: dict[str, str | None] = {"id": None}
+
+		def stop(_event: object = None) -> None:
+			after_id = pending["id"]
+			pending["id"] = None
+			if after_id is not None:
+				try:
+					self.after_cancel(after_id)
+				except TclError:
+					pass
+
+		def raise_box(tries: int = 10) -> None:
+			pending["id"] = None
+			path = str(self)
+			name = ".__tk__messagebox" if path == "." else f"{path}.__tk__messagebox"
+			try:
+				if not self.winfo_exists() or not int(self.tk.call("winfo", "exists", name)):
+					if tries > 0 and self.winfo_exists():
+						pending["id"] = self.after(20, raise_box, tries - 1)
+					return
+				self.tk.call("wm", "attributes", name, "-topmost", 1)
+				self.tk.call("wm", "lift", name, path)
+				self.tk.call("focus", "-force", name)
+			except TclError:
+				return
+
+		self.bind("<Destroy>", stop, add="+")
+		pending["id"] = self.after(1, raise_box)
 
 	def _style_option_menus(self) -> None:
 		"""Left-align OptionMenu text and draw the same border as a button"""
@@ -118,7 +150,11 @@ class Gui(Tk):
 			},
 		)])
 
-	def __init__(self, settings: Settings, logger: Log, sources: list[Path] = list[Path]()
+	def __init__(
+		self,
+		settings: Settings,
+		logger: Log,
+		sources: list[Path] | None = None,
 	) -> None:
 		"""Open application window"""
 		super().__init__()
@@ -126,6 +162,7 @@ class Gui(Tk):
 		self.labels = self.settings.labels
 		self.logger = logger
 		self.source = None
+		sources = list(sources) if sources else []
 		self._file_types = tuple[str, str]((tname, f"*{stem}") for stem, tname in (
 				self.settings.source_sub_filetypes | {".*": "All Files"}
 			).items()
@@ -222,14 +259,16 @@ class Gui(Tk):
 			self._todo_menu = OptionMenu(frame, self._todo, command=self._todo_selected)
 			self._todo_menu.pack(side="left", expand=True, fill="x")
 			Hovertip(frame, self.labels.todo_tip)
-			if todo:
-					self._todo_menu.set_menu(todo, *self.settings.destination_todos.keys())
-			elif self.settings.destination_name:
-				if len(self.settings.destination_todos) > 1:
-					self._todo_menu.set_menu(self.labels.select_todo, *self.settings.destination_todos.keys())
+			todos = self.settings.destination_todos or {}
+			if todo and todos:
+				self._todo_menu.set_menu(todo, *todos.keys())
+			elif self.settings.destination_name and todos:
+				if len(todos) > 1:
+					self._todo_menu.set_menu(self.labels.select_todo, *todos.keys())
 				else:
-					only_todo, = self.settings.destination_todos
-					self._todo_menu.set_menu(only_todo, *self.settings.destination_todos.keys())
+					only_todo, = todos
+					self._todo_menu.set_menu(only_todo, *todos.keys())
+					self._todo.set(only_todo)
 					self._todo_boolean.set(True)
 			else:
 				self._todo_menu.set_menu(self.labels.select_destination_first)
@@ -326,7 +365,7 @@ class Gui(Tk):
 			if sources:
 				try:
 					thread = InsertSourcesThread(self, sources)
-				except:
+				except Exception:
 					Log.error(self.labels.error_inserting_source.replace("#", "/".join(str(source) for source in sources)))
 				else:
 					thread.start()
@@ -388,17 +427,29 @@ class Gui(Tk):
 			if not self.source:
 				self.source = Source(self.settings)
 			for filename in filenames:
-				if sub_file := self.source.sub_file(filename):
-					self.source.add_sub_file(sub_file)
-				else:
-					self.prepare_dialog()
-					if askyesno(
-						parent=self, title=self.labels.warning, message=self.labels.bad_file.replace("#", filename)
-					) and askyesno(parent=self, title=self.labels.warning, message=self.labels.are_you_sure):
-						self.source.add_sub_file(filename)
+				try:
+					if self.source.sub_file(filename):
+						name = self.source.add_sub_file(filename)
 					else:
-						continue
-				self.echo(self.labels.added_file.replace("#", str(sub_file)))
+						self.prepare_dialog()
+						if not (
+							askyesno(
+								parent=self,
+								title=self.labels.warning,
+								message=self.labels.bad_file.replace("#", filename),
+							)
+							and askyesno(
+								parent=self,
+								title=self.labels.warning,
+								message=self.labels.are_you_sure,
+							)
+						):
+							continue
+						name = self.source.add_sub_file(filename, force=True)
+				except (ValueError, FileNotFoundError, OSError) as ex:
+					showerror(parent=self, title=self.labels.error, message=str(ex))
+					continue
+				self.echo(self.labels.added_file.replace("#", name))
 			if self.source.is_empty():
 				self.source = None
 			else:
@@ -410,13 +461,13 @@ class Gui(Tk):
 			self.prepare_dialog()
 			if not askyesno(parent=self, title=self.labels.warning, message=self.labels.confirm_delete_sub_dir):
 				return
-			del self.source.sub_dirs[row_id[4:]]
+			self.source.rm_sub_dir(row_id[4:])
 			self.gen_source_tree()
 		elif row_id.startswith("file:"):
 			self.prepare_dialog()
 			if not askyesno(parent=self, title=self.labels.warning, message=self.labels.confirm_delete_sub_file):
 				return
-			del self.source.sub_files[row_id[5:]]
+			self.source.rm_sub_file(row_id[5:])
 			self.gen_source_tree()
 
 	def _set_top_dir_name(self) -> None:
@@ -428,10 +479,16 @@ class Gui(Tk):
 		else:
 			self.source = Source(self.settings)
 		input_string = askstring(parent=self, title=self.labels.warning, prompt=self.labels.top_name)
+		if input_string is None:
+			return
 		if name := self.source.top_name(input_string):
 			self.source.set_name(name)
 		else:
-			showwarning(parent=self, title=self.labels.warning, message=self.labels.not_a_valid_directory.replace("#", input_string))
+			showwarning(
+				parent=self,
+				title=self.labels.warning,
+				message=self.labels.not_a_valid_directory.replace("#", input_string),
+			)
 			if not askyesno(parent=self, title=self.labels.warning, message=self.labels.ignore_warning):
 				return
 			self.source.set_name(input_string)
@@ -461,27 +518,40 @@ class Gui(Tk):
 	def _destination_selected(self, *_: object) -> None:
 		"""Set destination and change todo menu when changing destination"""
 		destination_name = self._destination_name.get()
-		if destination_name in self.settings.accessible_destinations:
-			self.settings.set_destination(destination_name)
-			if len(self.settings.destination_todos) > 1:
-				self._todo_boolean.set(False)
-				self._todo_menu.set_menu(self.labels.select_todo, *self.settings.destination_todos.keys())
-			else:
-				only_todo, = self.settings.destination_todos
-				self._todo_boolean.set(True)
-				self._todo_menu.set_menu(only_todo, *self.settings.destination_todos.keys())
+		if destination_name not in self.settings.accessible_destinations:
+			return
+		self.settings.set_destination(destination_name)
+		todos = self.settings.destination_todos or {}
+		if not todos:
+			self._todo_menu.set_menu(self.labels.select_destination_first)
+			return
+		if len(todos) > 1:
+			self._todo.set("")
+			self._todo_boolean.set(False)
+			self._todo_menu.set_menu(self.labels.select_todo, *todos.keys())
+		else:
+			only_todo, = todos
+			self._todo.set(only_todo)
+			self._todo_boolean.set(True)
+			self._todo_menu.set_menu(only_todo, *todos.keys())
 
 	def _todo_selected(self, *_: object) -> None:
 		"""Set selected todo"""
-		if self.settings.destination_name and len(self.settings.destination_todos) > 1:
-			self.settings.set_todo(self._todo.get())
-			todo, check_box = self.settings.get_todo()
-			self._todo_menu.set_menu(todo, *self.settings.destination_todos.keys())
-			self._todo_boolean.set(check_box)
+		todos = self.settings.destination_todos or {}
+		if not (self.settings.destination_name and len(todos) > 1):
+			return
+		chosen = self._todo.get()
+		if chosen not in todos:
+			return
+		self.settings.set_todo(chosen)
+		todo, check_box = self.settings.get_todo()
+		self._todo_menu.set_menu(todo, *todos.keys())
+		self._todo_boolean.set(check_box)
 
 	def _toggle_todo(self) -> None:
 		"""Toggle todo checkbox"""
-		if len(self.settings.destination_todos) > 1:
+		todos = self.settings.destination_todos or {}
+		if len(todos) > 1:
 			checked = self._todo_boolean.get()
 			self._todo_boolean.set(False)
 			if self.settings.destination_name:
@@ -489,14 +559,20 @@ class Gui(Tk):
 					self._todo_menu.tk.call("ttk::menubutton::Popdown", self._todo_menu)
 				else:
 					self.settings.set_todo(self.settings.destination_do_nothing)
-					self._todo_menu.set_menu(self.settings.destination_do_nothing, *self.settings.destination_todos.keys())
+					self._todo.set(self.settings.destination_do_nothing or "")
+					self._todo_menu.set_menu(
+						self.settings.destination_do_nothing, *todos.keys()
+					)
 		else:
 			self._todo_boolean.set(True)
 
 	def _open_todo_window(self) -> None:
 		"""Check destination to open todo dialog"""
-		if self._todo_dialog and self._todo_dialog.is_alive():
-			return
+		try:
+			if self._todo_dialog and self._todo_dialog.winfo_exists():
+				return
+		except TclError:
+			self._todo_dialog = None
 		self.prepare_dialog()
 		if not self.settings.destination_name:
 			showerror(parent=self, title=self.labels.error, message=self.labels.select_destination_first)
@@ -505,16 +581,20 @@ class Gui(Tk):
 			showerror(parent=self, title=self.labels.error, message=self.labels.no_sub_dirs_todo)
 			return
 		destination = Destination(self.settings)
-		if destination.check_sub_dirs():
-			self.clear_info()
-			self._disable_buttons()
-			self._todo_dialog = ToDoDialog(self)
-			self._todo_dialog.wait_window()
-			print("todo dialog closed")
-			self._todo_dialog = None
-			self._enable_buttons()
-		else:
+		if not destination.check_sub_dirs():
 			showinfo(parent=self, title=self.labels.info, message=self.labels.no_sub_dirs_todo)
+			return
+		self.clear_info()
+		self._disable_buttons()
+		try:
+			self._todo_dialog = ToDoDialog(self)
+		except ValueError as ex:
+			self._enable_buttons()
+			showerror(parent=self, title=self.labels.error, message=str(ex))
+			return
+		self._todo_dialog.wait_window()
+		self._todo_dialog = None
+		self._enable_buttons()
 
 	def _call_ui(self, fn: Callable[..., None], *args: object, **kwargs: object) -> None:
 		"""Run a widget update on the Tk main thread"""
@@ -537,14 +617,22 @@ class Gui(Tk):
 
 	def _create_todo(self, selected_path: Path, destination: Destination, todo: str) -> None:
 		"""Create todo"""
-		self._todo_dialog.destroy()
-		self._todo_dialog = None
-		todo_params = self.settings.destination_todos.get(todo)
+		if self._todo_dialog is not None:
+			try:
+				self._todo_dialog.destroy()
+			except TclError:
+				pass
+			self._todo_dialog = None
+		todo_params = self.settings.destination_todos.get(todo) if self.settings.destination_todos else None
+		if not todo_params:
+			self.prepare_dialog()
+			showerror(parent=self, title=self.labels.error, message=self.labels.no_valid_todo)
+			return
 		try:
 			destination.delete_trigger(todo_params, selected_path.name)
 			destination.write_todo(todo_params, selected_path.name)
 			destination.write_trigger(todo_params, selected_path.name)
-		except:
+		except Exception:
 			self.prepare_dialog()
 			showerror(parent=self, title=self.labels.error, message=self.logger.error())
 			return
@@ -620,8 +708,10 @@ class Gui(Tk):
 		self.gen_source_tree()
 
 	def _get_settings(self) -> None:
-		"""Get settings from GUI"""
-		self.settings.destination_name = self._destination_name.get()
+		"""Pull destination / mail prefs from the widgets into settings"""
+		destination_name = self._destination_name.get()
+		if destination_name in self.settings.accessible_destinations:
+			self.settings.set_destination(destination_name)
 		self.settings.sendmail = self._send_mail.get()
 		self.settings.mail_to = self._mail_to.get()
 		self.settings.mail_subject = self._mail_subject.get()
@@ -651,18 +741,24 @@ class Gui(Tk):
 			if not askyesno(parent=self, title=self.labels.warning, message=self.labels.ignore_warning):
 				return
 		self._get_settings()
-		if not self.settings.destination_name:
+		if (
+			not self.settings.destination_name
+			or self.settings.destination_name not in self.settings.accessible_destinations
+		):
 			showerror(
 				parent=self,
 				title=self.labels.error,
-				message=self.labels.bad_destination.replace("#", f"{self.destination.get()}")
+				message=self.labels.bad_destination.replace(
+					"#", self._destination_name.get() or ""
+				),
 			)
 			return
 		if self.settings.sendmail and not self.settings.mail_to:
 			showerror(parent=self, title=self.labels.error, message=self.labels.missing_name)
 			return
 		todo = self._todo.get()
-		if not todo or todo == self.labels.select_todo:
+		todos = self.settings.destination_todos or {}
+		if not todo or todo not in todos:
 			self.prepare_dialog()
 			showerror(parent=self, title=self.labels.error, message=self.labels.missing_todo_msg)
 			return
@@ -671,7 +767,7 @@ class Gui(Tk):
 			self.log_path = None
 		try:
 			self._work_thread = WorkThread(self)
-		except:
+		except Exception:
 			self.prepare_dialog()
 			showerror(parent=self, title=self.labels.error, message=self.logger.error())
 			return
@@ -712,6 +808,8 @@ class Gui(Tk):
 
 	def _finished(self, returncode: int | str) -> None:
 		self._work_thread = None
+		self.logger.close_user()
+		self.logger.close_remote()
 		self._enable_buttons()
 		if returncode == "killed":
 			Log.info(self.labels.worker_killed)

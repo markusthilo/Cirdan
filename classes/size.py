@@ -4,7 +4,15 @@
 from typing import Self
 
 class Size(int):
-	"""Byte size with a human-readable representation"""
+	"""Byte size with a human-readable representation.
+
+	Construct from int/float, or strings such as ``1.5GiB``, ``10MB``, ``10k``
+	(bare ``k``/``M``/``G``/… → IEC). ``str``/``repr`` show IEC, and metric when
+	it differs (e.g. ``1.00MiB=1.05MB``).
+
+	``%`` is overloaded as a percentage of a total (returns a ``'N%'`` string),
+	not integer modulo — used by the copy progress line.
+	"""
 
 	UNITS = {
 		"iec": {
@@ -31,18 +39,32 @@ class Size(int):
 			text = arg.strip().replace(",", ".").replace(" ", "")
 			if not text:
 				return super().__new__(cls, 0)
-			# Bare letter suffix (10G, 10k) → IEC unit
-			if text[-1] in "EPTGMk" and not text.lower().endswith(("b", "ib")):
+			# Bare letter suffix (10G, 10k, 10K) → IEC unit (*iB)
+			if text[-1].upper() in "EPTGMK" and not text.lower().endswith(("b", "ib")):
 				text += "iB"
 			lower = text.lower()
-			for unit, value in (cls.UNITS["iec"] | cls.UNITS["metric"]).items():
+			# Longer unit names first so e.g. MiB wins over a hypothetical MB prefix
+			units = sorted(
+				(cls.UNITS["iec"] | cls.UNITS["metric"]).items(),
+				key=lambda item: len(item[0]),
+				reverse=True,
+			)
+			for unit, value in units:
 				if lower.endswith(unit.lower()):
 					number = text[: -len(unit)].strip()
-					return super().__new__(cls, int(float(number) * value))
+					if not number:
+						raise ValueError(f"Invalid size (missing number): {arg!r}")
+					try:
+						return super().__new__(cls, int(float(number) * value))
+					except ValueError as exc:
+						raise ValueError(f"Invalid size: {arg!r}") from exc
 			if text[-1] in "bB":
 				text = text[:-1]
 			arg = text
-		return super().__new__(cls, int(arg))
+		try:
+			return super().__new__(cls, int(arg))
+		except (TypeError, ValueError) as exc:
+			raise ValueError(f"Invalid size: {arg!r}") from exc
 
 	def __repr__(self) -> str:
 		"""IEC and metric forms, e.g. '1.00MiB=1.05MB'"""
@@ -88,6 +110,8 @@ class Size(int):
 	def string(self, iec: bool = True, precision: int = 2, delimiter: str = "") -> str:
 		"""IEC or metric representation"""
 		i = int(self)
+		if i < 0:
+			return f"-{Size(-i).string(iec=iec, precision=precision, delimiter=delimiter)}"
 		for unit, value in self.UNITS["iec" if iec else "metric"].items():
 			if i >= value:
 				return f"{i / value:.{precision}f}{delimiter}{unit}"

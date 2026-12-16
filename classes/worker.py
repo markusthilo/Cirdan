@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 	from collections.abc import Callable
 
 class Worker:
-	"""Main functionality of Cirdan"""
+	"""Copy source tree to the selected destination via copymd5 / moveto."""
 
 	def __init__(
 		self,
@@ -33,25 +33,29 @@ class Worker:
 		self._kill_switch = kill
 		self._echo = echo
 		self._destination = Destination(settings)
-		if len(self._settings.destination_todos) == 1:
-			self._todo = next(self._settings.destination_todos.values())
+		todos = self._settings.destination_todos
+		if not todos:
+			raise ValueError(self._settings.labels.no_valid_todo)
+		if not self._source.name:
+			raise ValueError(self._settings.labels.missing_source)
+		if len(todos) == 1:
+			self._todo = next(iter(todos.values()))
 		elif self._settings.selected_todo:
-			self._todo = self._settings.destination_todos.get(self._settings.selected_todo)
+			self._todo = todos.get(self._settings.selected_todo)
 		else:
 			self._todo = None
-			for values in self._settings.destination_todos.values():
-				if values["check_box"] == False:
+			for values in todos.values():
+				if values.get("check_box") is False:
 					self._todo = values
 					break
 		if not self._todo:
-			raise ValueError(self._settings.selected_todo)
+			raise ValueError(self._settings.selected_todo or self._settings.labels.missing_todo_msg)
 		if not self._destination.path:
 			raise ValueError(self._settings.labels.no_accessible_destination)
 		self._target_dir_path = self._destination.get_tmp_dir(self._todo, self._source.name) or self._destination.path / self._source.name
 		self._tsv_path = self._settings.log_path / self._destination.path.name / self._source.name / strftime(self._settings.tsv_name)
 		self._mail_address = f"{self._settings.mail_to}@{self._settings.domain}" if self._settings.mail_to else None
 		self._processed_bytes = Size(0)
-		self._processed_files = 0
 		self._read_errors = 0
 		self._write_errors = 0
 		self._mismatches = 0
@@ -117,7 +121,7 @@ class Worker:
 		text = self._settings.labels.copy_progress.replace(
 			"#1", f"{done}").replace(
 			"#2", f"{total}").replace(
-			"#3", percent).replace(
+			"#3", f"{percent}").replace(
 			"#4", eta
 		) + f" {self._indicator.get()}"
 		self._progress_echo(text)
@@ -125,9 +129,14 @@ class Worker:
 
 	def _copymd5(self, src_path: Path) -> str | None:
 		"""Copy one directory or file with copymd5; return 'killed' if stopped"""
+		if not src_path:
+			self._exceptions += 1
+			Log.error(self._settings.labels.not_a_valid_file.replace("#", f"{src_path}"))
+			return None
 		copymd5 = CopyMD5(src_path, self._target_dir_path, self._tsv_path)
 		Log.info(self._settings.labels.running.replace("#", f"{copymd5}"))
 		last_bytes = 0
+		rc = -1
 		try:
 			for line in copymd5.stdout:
 				if self._killed():
@@ -150,20 +159,23 @@ class Worker:
 			)
 			error_msg = Log.error(message=self._settings.labels.copy_error.replace(
 				"#1", f"{copymd5}").replace(
-				"#2", read_errors).replace(
-				"#3", write_errors).replace(
-				"#4", mismatches)
+				"#2", f"{read_errors}").replace(
+				"#3", f"{write_errors}").replace(
+				"#4", f"{mismatches}")
 			)
 			self._read_errors += read_errors
 			self._write_errors += write_errors
 			self._mismatches += mismatches
 		except (ValueError, IndexError):
-			error_msg = stderr
+			error_msg = stderr or f"{copymd5} failed with exit code {rc}"
+			Log.error(error_msg)
+			self._exceptions += 1
+			return None
 		Log.error(error_msg)
 		return None
 
 	def _cleanup(self) -> None:
-		"""Cleanup temporary files"""
+		"""Remove temporary upload-prefix directory after abort"""
 		if self._todo.get("upload_prefix"):
 			try:
 				rmtree(self._target_dir_path)
@@ -171,13 +183,35 @@ class Worker:
 				Log.error()
 				self._exceptions += 1
 
+	def _moveto(self) -> str | None:
+		"""Rename/merge temp tree into final destination; return 'killed' if stopped"""
+		target_dir_path = self._destination.path / self._source.name
+		moveto = Moveto(self._target_dir_path, target_dir_path)
+		Log.info(self._settings.labels.running.replace("#", f"{moveto}"))
+		while moveto.poll() is None:
+			if self._killed():
+				moveto.terminate()
+				moveto.wait()
+				return "killed"
+			try:
+				moveto.wait(timeout=0.25)
+			except Exception:
+				pass
+		if stderr := (moveto.stderr.read() or "").strip():
+			self._exceptions += 1
+			Log.error(stderr)
+			return None
+		self._target_dir_path = target_dir_path
+		return None
+
 	def run(self) -> str | int:
-		"""Copy process; return error list, or None if killed"""
+		"""Run the copy; return ``'killed'`` or an error count (0 = success)."""
 		start_time = perf_counter()
 		self._copy_start = start_time
-		if (self._target_dir_path.is_dir() and self._todo.get("upload_prefix")) or self._target_dir_path.is_file():	# is target blocked?
+		if (self._target_dir_path.is_dir() and self._todo.get("upload_prefix")) or self._target_dir_path.is_file():
 			raise FileExistsError(Log.error(self._settings.labels.target_exists.replace("#", f"{self._target_dir_path}")))
-		self._target_dir_path.mkdir(exist_ok=True)
+		self._target_dir_path.mkdir(parents=True, exist_ok=True)
+		self._tsv_path.parent.mkdir(parents=True, exist_ok=True)
 		self._tsv_path.write_text(f"{self._settings.tsv_header}\n", encoding="utf-8")
 		for values in self._source.sub_dirs.values():
 			if (returncode := self._copymd5(values.get("path"))) == "killed":
@@ -188,14 +222,11 @@ class Worker:
 				self._cleanup()
 				return returncode
 		if self._todo.get("upload_prefix"):
-			target_dir_path = self._destination.path / self._source.name
-			moveto = Moveto(self._target_dir_path, target_dir_path)
-			moveto.wait()
-			if stderr := (moveto.stderr.read() or "").strip():
-				self._exceptions += 1
-				Log.error(stderr)
+			if (returncode := self._moveto()) == "killed":
+				self._cleanup()
+				return returncode
+			if self._exceptions:
 				return self._write_errors + self._read_errors + self._mismatches + self._exceptions
-			self._target_dir_path = target_dir_path
 		try:
 			self._tsv_path.copy_into(self._target_dir_path)
 		except Exception:
@@ -248,7 +279,7 @@ class Worker:
 			"#6", f"{self._exceptions}").replace(
 			"#7", f"{duration}"
 		)
-		if self._exceptions:
+		if self._exceptions or self._read_errors or self._write_errors or self._mismatches:
 			Log.error(log_msg)
 		else:
 			Log.info(log_msg)

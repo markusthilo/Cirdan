@@ -3,7 +3,8 @@
 
 from sys import stderr
 from argparse import ArgumentParser
-from subprocess import Popen, PIPE, STARTUPINFO, STARTF_USESHOWWINDOW, run, CompletedProcess, list2cmdline
+from shutil import rmtree
+from subprocess import Popen, PIPE, DEVNULL, STARTUPINFO, STARTF_USESHOWWINDOW, run, CompletedProcess, list2cmdline
 from ctypes import windll
 from msvcrt import getwch, kbhit
 from time import monotonic, sleep
@@ -19,7 +20,6 @@ class Elevation:
 	def is_admin() -> bool:
 		"""True when the current process already has admin rights"""
 		try:
-			#from ctypes import windll
 			return bool(windll.shell32.IsUserAnAdmin())
 		except (AttributeError, OSError):
 			return False
@@ -41,9 +41,12 @@ class Elevation:
 	def relaunch(destination: Path) -> None:
 		"""Re-launch this installer elevated (UAC prompt) and exit the current process."""
 		exe = Path.executable()
-		params = [__file__] if exe.name.lower().startswith("python") else list[str]()
-		params.append(str(destination))
-		rc = int(windll.shell32.ShellExecuteW(None, "runas", str(exe), list2cmdline(params), None, 1))
+		# Absolute paths: elevated child often starts with cwd System32
+		params = [str(Path(__file__).resolve())] if exe.name.lower().startswith("python") else list[str]()
+		params.append(str(Path(destination).resolve()))
+		rc = int(windll.shell32.ShellExecuteW(
+			None, "runas", str(exe.resolve()), list2cmdline(params), str(Path.app_directory()), 1
+		))
 		if rc <= 32:
 			raise RuntimeError(f"Could not elevate (ShellExecuteW returned {rc})")
 		raise SystemExit(0)
@@ -58,27 +61,61 @@ class RoboCopyMirror:
 		self.destination = Path(destination).resolve()
 		self.returncode: int | None = None
 
+	# /xd = directories only; /xf = files. Bare __pycache__ matches any depth.
+	# /xd also skips /mir purge of those names, so run() deletes leftover __pycache__.
+	EXCLUDE_DIRS = (
+		".*",
+		"__pycache__",
+		r"classes\__pycache__",
+		"c",
+		"test",
+	)
+	EXCLUDE_FILES = (
+		".*",
+		"*.sh",
+		"*.spec",
+		"make-*.py",
+		"linstaller.py",
+		"copymd5",	# Linux ELF
+		"moveto",	# Linux ELF
+	)
+
 	@property
 	def cmd(self) -> list[str]:
 		"""Robocopy command"""
 		return [
 			"robocopy.exe", f"{self.source}", f"{self.destination}",
 			"/mir", "/np",
-			"/xd", ".*", "__pycache__", "test",
-			"/xf", ".*"
+			"/xd", *self.EXCLUDE_DIRS,
+			"/xf", *self.EXCLUDE_FILES,
 		]
 
 	def _unusable_on_windows(self) -> list[Path]:
 		"""Source names Windows cannot create"""
 		invalid = '<>:"/\\|?*'
+		skip = {"__pycache__", "test", "c"}
 		found: list[Path] = []
 		for path in self.source.rglob("*"):
 			rel = path.relative_to(self.source)
-			if any(part.startswith(".") or part in {"__pycache__", "test"} for part in rel.parts):
+			if any(part.startswith(".") or part in skip for part in rel.parts):
 				continue
 			if any(ord(ch) < 32 or ch in invalid for ch in path.name):
 				found.append(rel)
 		return found
+
+	@staticmethod
+	def purge_pycache(root: Path) -> None:
+		"""Remove any ``__pycache__`` dirs under root (including leftovers from prior installs)"""
+		root = Path(root)
+		if not root.is_dir():
+			return
+		dirs = sorted(
+			(path for path in root.rglob("__pycache__") if path.is_dir()),
+			key=lambda path: len(path.parts),
+			reverse=True,
+		)
+		for path in dirs:
+			rmtree(path, ignore_errors=True)
 
 	def run(self) -> int:
 		"""Run robocopy; stream stdout; raise RuntimeError on failure"""
@@ -91,7 +128,7 @@ class RoboCopyMirror:
 		proc = Popen[str](
 			self.cmd,
 			stdout=PIPE,
-			stderr=PIPE,
+			stderr=DEVNULL,
 			text=True,
 			encoding="utf-8",
 			errors="replace",
@@ -102,10 +139,8 @@ class RoboCopyMirror:
 			print(line, end="")
 		self.returncode = proc.wait()
 		if self.returncode is not None and self.returncode > 7:	# Robocopy: 0–7 = success, >= 8 = failure
-			err = proc.stderr.read() if proc.stderr else ""
-			if err:
-				print(err, end="", file=stderr)
 			raise RuntimeError(f"robocopy failed with exit code {self.returncode}")
+		self.purge_pycache(self.destination)
 		return self.returncode or 0
 
 class DesktopShortcut:
@@ -200,7 +235,7 @@ class WinInstaller:
 
 	def __init__(self, destination: Path | str, settings: Settings | None = None) -> None:
 		self._destination = Path(destination).resolve()
-		self._settings = settings or Settings()
+		self._settings = settings or Settings(require_destinations=False)
 
 	def run(self) -> None:
 		"""Full install flow"""
@@ -210,20 +245,17 @@ class WinInstaller:
 			self._destination /= self._settings.app["dir"]
 		if Elevation.is_admin():
 			print(self._settings.labels.running_as_admin)
-		else:
-			if not Elevation.can_write(self._destination):
-				msg = self._settings.labels.install_dir_needs_admin.replace("#", str(self._destination))
-				print(msg)
-				if Ask.yesno(
-					prompt = self._settings.labels.ask_restart_as_admin,
-					default = True,
-					yes = self._settings.labels.yes,
-					no = self._settings.labels.no
-				):
-					Elevation.relaunch(self._destination)
-					raise PermissionError(msg)
-				else:
-					raise PermissionError(self._settings.labels.aborting)
+		elif not Elevation.can_write(self._destination):
+			msg = self._settings.labels.install_dir_needs_admin.replace("#", str(self._destination))
+			print(msg)
+			if Ask.yesno(
+				prompt=self._settings.labels.ask_restart_as_admin,
+				default=True,
+				yes=self._settings.labels.yes,
+				no=self._settings.labels.no
+			):
+				Elevation.relaunch(self._destination)
+			raise PermissionError(self._settings.labels.aborting)
 		if not self._destination.is_dir():
 			self._destination.mkdir(parents=True, exist_ok=True)
 		RoboCopyMirror(self._settings.app_path, self._destination).run()
@@ -237,10 +269,10 @@ class WinInstaller:
 					print(self._settings.labels.shortcut_already_points.replace("#", str(cirdan_exe)))
 					return
 		if Ask.yesno(
-			prompt = self._settings.labels.ask_create_shortcut,
-			default = True,
-			yes = self._settings.labels.yes,
-			no = self._settings.labels.no
+			prompt=self._settings.labels.ask_create_shortcut,
+			default=True,
+			yes=self._settings.labels.yes,
+			no=self._settings.labels.no
 		):
 			try:
 				DesktopShortcut(
@@ -253,39 +285,38 @@ class WinInstaller:
 				raise RuntimeError(f"{err}\n{self._settings.labels.error_creating_shortcut}") from err
 
 if __name__ == "__main__":
-	settings = Settings()
+	settings = Settings(require_destinations=False)
 	parser = ArgumentParser(description=settings.labels.install_by_mirroring.replace("#", str(settings.app_path)))
 	parser.add_argument("destination", nargs="?", type=str, metavar="DIRECTORY", help=settings.labels.install_dir_prompt)
 	parsed = parser.parse_args()
+	destination: Path | None
 	if parsed.destination:
-		try:
-			destination = Path(parsed.destination.strip('"')).resolve()
-		except AttributeError:
-			destination = None
+		destination = Path(parsed.destination.strip('"')).resolve()
 	else:
 		destination = None
 	if not destination:
 		try:
 			destination = Ask.path(
-				prompt = settings.labels.prompt_install_dir.replace("#", str(settings.default_install_path)),
-				default = settings.default_install_path
+				prompt=settings.labels.prompt_install_dir.replace("#", str(settings.default_install_path)),
+				default=settings.default_install_path
 			)
 		except KeyboardInterrupt:
 			raise SystemExit(0)
+	exit_code = 0
 	try:
 		WinInstaller(destination, settings).run()
-	except Exception as ex:
-		if isinstance(ex, PermissionError):
-			raise SystemExit(1)
+	except PermissionError:
+		exit_code = 1
+	except Exception:
 		print(format_exc(), file=stderr)
+		exit_code = 1
 	print(settings.labels.press_enter_to_close)
-	entered: list[str] = []
 	deadline = monotonic() + 10
 	try:
 		while monotonic() < deadline:
 			if kbhit() and getwch() in "\r\n":
-				raise SystemExit(0)
+				break
 			sleep(0.1)
 	except KeyboardInterrupt:
 		pass
-	raise SystemExit(0)
+	raise SystemExit(exit_code)

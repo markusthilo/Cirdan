@@ -59,6 +59,18 @@ static void strip_dir_slash(char *path)
 		path[--n] = 0;
 }
 
+static int is_same_or_child(const char *parent, const char *child)
+{
+	size_t plen = strlen(parent);
+	size_t clen = strlen(child);
+
+	if (plen == 1 && parent[0] == '/')
+		return 1;
+	if (clen < plen || memcmp(parent, child, plen) != 0)
+		return 0;
+	return clen == plen || child[plen] == '/';
+}
+
 static char *full_path(const char *path)
 {
 	char *out = realpath(path, NULL);
@@ -347,11 +359,19 @@ int main(int argc, char **argv)
 
 	dst_full = full_path(argv[2]);
 	if (!dst_full) {
-		fail("Resolve target");
-		goto done;
+		/* Nested missing path: create parents, then resolve */
+		if (mkdir_p(argv[2]) != 0) {
+			fail("Resolve target");
+			goto done;
+		}
+		dst_full = full_path(argv[2]);
+		if (!dst_full) {
+			fail("Resolve target");
+			goto done;
+		}
 	}
-	if (strcmp(src_full, dst_full) == 0) {
-		fprintf(stderr, "Source and target are the same directory\n");
+	if (is_same_or_child(src_full, dst_full)) {
+		fprintf(stderr, "Target is inside source directory\n");
 		goto done;
 	}
 	if (stat(dst_full, &st) == 0) {

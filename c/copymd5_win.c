@@ -1231,16 +1231,18 @@ static DWORD WINAPI copy_task(LPVOID param)
 				InterlockedIncrement64(&g_files);
 				write_result(md5, j->rel, copied, copied, 0);
 			}
-		} else if (write_fail && !hash_file(j->src, buf[0], xfer, md5, &copied)) {
-			ULONGLONG dst_sz = 0;
+		} else if (!g_killed) {
+			if (write_fail && !hash_file(j->src, buf[0], xfer, md5, &copied)) {
+				ULONGLONG dst_sz = 0;
 
-			file_size(j->dst, &dst_sz);
-			write_result(md5, j->rel, copied, dst_sz, 2);
-		} else {
-			ULONGLONG src_sz = 0;
+				file_size(j->dst, &dst_sz);
+				write_result(md5, j->rel, copied, dst_sz, 2);
+			} else {
+				ULONGLONG src_sz = 0;
 
-			file_size(j->src, &src_sz);
-			write_result(NULL, j->rel, src_sz, 0, 1);
+				file_size(j->src, &src_sz);
+				write_result(NULL, j->rel, src_sz, 0, 1);
+			}
 		}
 		LocalFree(j->src);
 		LocalFree(j->dst);
@@ -1619,7 +1621,8 @@ done:
 	if (g_tsv && fclose(g_tsv) != 0) {
 		g_tsv = NULL;
 		tsv_write_error();
-		rc = 1;
+		if (rc != 2)
+			rc = 1;
 	}
 	g_tsv = NULL;
 	if (dst_root)

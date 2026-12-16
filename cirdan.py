@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 
 __author__ = "Markus Thilo"
-__license__ = "GPL-3"
+__license__ = "MIT"
 __email__ = "markus.thilo@proton.me"
 __description__ = "Copy to Import/Remote Directory Across Network - a custom upload/copy tool"
 
@@ -107,26 +107,31 @@ if __name__ == "__main__":  # start here when run as application
 		Gui(settings, logger, args.sources).mainloop()	# launch gui window
 	else:
 		try:
+			if not settings.destination_path:
+				raise ValueError(settings.labels.no_accessible_destination) from None
+			if args.todo and settings.selected_todo != args.todo:
+				raise ValueError(settings.labels.missing_todo_msg) from None
 			source = Source(settings)
 			for arg in args.sources:
 				if arg.is_dir():
-					if top_dir := source.top_dir(arg):
+					if source.top_dir(arg):
 						if source.top_dir_path:
 							raise ValueError(settings.labels.top_dir_already_set) from None
 						for rel_path, error in source.insert_top_dir(arg):
 							_check_for_error(rel_path, error)
 							print(f"{settings.labels.inserted} {rel_path}")
-					elif sub_dir := source.sub_dir(arg):
+					elif source.sub_dir(arg):
 						if dir_name := source.sub_dir_already_set(arg):
 							raise ValueError(settings.labels.sub_dir_already_set.replace("#", dir_name)) from None
 						for rel_path, error in source.add_sub_dir(arg):
 							_check_for_error(rel_path, error)
 							print(f"{settings.labels.inserted} {rel_path}")
-					elif arg.is_file():
-						if source.add_sub_file(arg):
-							print(f"{settings.labels.inserted} {arg}")
 					else:
 						raise ValueError(settings.labels.not_a_valid_argument.replace("#", str(arg))) from None
+				elif arg.is_file():
+					print(f"{settings.labels.inserted} {source.add_sub_file(arg)}")
+				else:
+					raise ValueError(settings.labels.not_a_valid_argument.replace("#", str(arg))) from None
 			if args.wishlist:
 				matches, missing = source.get_wishes()
 				if matches:
@@ -134,13 +139,15 @@ if __name__ == "__main__":  # start here when run as application
 				if missing:
 					raise FileNotFoundError(settings.labels.missing_wishes.replace("#", "\n".join(missing))) from None
 			if not source.name:
-				raise ValueError(settings.labels.error_inserting_source.replace("#", " ".str(args.sources))) from None
-			logger.add_remote(source)
+				joined = " ".join(str(path) for path in args.sources)
+				raise ValueError(settings.labels.error_inserting_source.replace("#", joined)) from None
+			if err := logger.add_remote(source):
+				raise RuntimeError(err) from None
 			if settings.user_log:
 				logger.add_user(settings.user_log)
 			returncode = Worker(source, settings).run()
 			logger.close_user()
 			logger.close_remote()
-			exit(returncode)
+			exit(2 if returncode == "killed" else int(returncode))
 		except Exception:
 			raise RuntimeError(logger.crash()) from None

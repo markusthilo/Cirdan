@@ -27,6 +27,29 @@
 
 static int g_overwrites;
 
+static int ends_with_sep(LPCWSTR path, int len)
+{
+	return len > 0 && (path[len - 1] == L'\\' || path[len - 1] == L'/');
+}
+
+static int is_same_or_child(LPCWSTR parent, LPCWSTR child)
+{
+	int plen = lstrlenW(parent);
+	int clen = lstrlenW(child);
+	int parent_root;
+
+	if (plen > 1 && ends_with_sep(parent, plen) && !(plen == 3 && parent[1] == L':'))
+		plen--;
+	parent_root = ends_with_sep(parent, plen);
+	if (clen < plen)
+		return 0;
+	if (CompareStringOrdinal(parent, plen, child, plen, TRUE) != CSTR_EQUAL)
+		return 0;
+	if (clen == plen || parent_root)
+		return 1;
+	return child[plen] == L'\\' || child[plen] == L'/';
+}
+
 static void fail(LPCWSTR what)
 {
 	fwprintf(stderr, L"%s failed: %lu\n", what, GetLastError());
@@ -62,11 +85,6 @@ static LPWSTR wcsdup_w(LPCWSTR s)
 	if (out)
 		lstrcpyW(out, s);
 	return out;
-}
-
-static int ends_with_sep(LPCWSTR s, int n)
-{
-	return n > 0 && (s[n - 1] == L'\\' || s[n - 1] == L'/');
 }
 
 static void strip_dir_slash(LPWSTR path)
@@ -119,7 +137,7 @@ static LPWSTR full_path(LPCWSTR path)
 static int mkdir_p(LPCWSTR path)
 {
 	LPWSTR tmp;
-	int i, n;
+	int i, n, start = 1;
 
 	if (CreateDirectoryW(path, NULL) || GetLastError() == ERROR_ALREADY_EXISTS)
 		return 0;
@@ -129,7 +147,24 @@ static int mkdir_p(LPCWSTR path)
 	if (!tmp)
 		return -1;
 	n = lstrlenW(tmp);
-	for (i = 3; i < n; i++) {
+	if (n >= 2 && tmp[0] == L'\\' && tmp[1] == L'\\') {
+		/* UNC \\server\share\... — skip server and share */
+		int seps = 0;
+
+		start = n;
+		for (i = 2; i < n; i++) {
+			if (tmp[i] == L'\\' || tmp[i] == L'/') {
+				seps++;
+				if (seps == 2) {
+					start = i + 1;
+					break;
+				}
+			}
+		}
+	} else if (n >= 3 && tmp[1] == L':') {
+		start = 3; /* X:\... */
+	}
+	for (i = start; i < n; i++) {
 		if (tmp[i] != L'\\' && tmp[i] != L'/')
 			continue;
 		tmp[i] = 0;
@@ -150,6 +185,7 @@ static int mkdir_p(LPCWSTR path)
 static int move_file(LPCWSTR src, LPCWSTR dst)
 {
 	DWORD attr = GetFileAttributesW(dst);
+	int existed = 0;
 
 	if (attr != INVALID_FILE_ATTRIBUTES) {
 		if (attr & FILE_ATTRIBUTE_DIRECTORY) {
@@ -158,12 +194,15 @@ static int move_file(LPCWSTR src, LPCWSTR dst)
 		}
 		if (attr & FILE_ATTRIBUTE_READONLY)
 			SetFileAttributesW(dst, attr & ~FILE_ATTRIBUTE_READONLY);
-		g_overwrites++;
-	} else if (GetLastError() != ERROR_FILE_NOT_FOUND) {
+		existed = 1;
+	} else if (GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND) {
 		return -1;
 	}
-	if (MoveFileExW(src, dst, MOVEFILE_REPLACE_EXISTING))
+	if (MoveFileExW(src, dst, MOVEFILE_REPLACE_EXISTING)) {
+		if (existed)
+			g_overwrites++;
 		return 0;
+	}
 	return -1;
 }
 
@@ -186,8 +225,12 @@ static int move_entry(LPCWSTR src, LPCWSTR dst, DWORD src_attr)
 				return -1;
 			return 0;
 		}
-		if (GetLastError() != ERROR_FILE_NOT_FOUND)
-			return -1;
+		{
+			DWORD e = GetLastError();
+
+			if (e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND)
+				return -1;
+		}
 		if (MoveFileExW(src, dst, 0))
 			return 0;
 		return -1;
@@ -327,8 +370,8 @@ int main(void)
 		fail(L"Resolve target");
 		goto done;
 	}
-	if (CompareStringOrdinal(src_full, -1, dst_full, -1, TRUE) == CSTR_EQUAL) {
-		fwprintf(stderr, L"Source and target are the same directory\n");
+	if (is_same_or_child(src_full, dst_full)) {
+		fwprintf(stderr, L"Target is inside source directory\n");
 		goto done;
 	}
 	attr = GetFileAttributesW(dst_full);
@@ -337,12 +380,17 @@ int main(void)
 			fwprintf(stderr, L"Target is not a directory\n");
 			goto done;
 		}
-	} else if (GetLastError() != ERROR_FILE_NOT_FOUND) {
-		fail_path(dst_full, L"Target");
-		goto done;
-	} else if (mkdir_p(dst_full) != 0) {
-		fail_path(dst_full, L"Create directory");
-		goto done;
+	} else {
+		DWORD e = GetLastError();
+
+		if (e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND) {
+			fail_path(dst_full, L"Target");
+			goto done;
+		}
+		if (mkdir_p(dst_full) != 0) {
+			fail_path(dst_full, L"Create directory");
+			goto done;
+		}
 	}
 
 	if (move_tree(src_full, dst_full) != 0)

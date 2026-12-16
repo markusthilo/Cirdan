@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 
 from collections.abc import Generator, Callable
+from io import TextIOWrapper
 from pathlib import Path as PathlibPath
 from time import strftime
 from sys import executable
@@ -10,9 +11,13 @@ from classes.size import Size
 class Path(PathlibPath):
 	"""Methods to check and create paths"""
 
-	def __repr__(self) -> str:
-		"""Readable representation with forward slashes (do not use as_posix: it calls str())"""
+	def __str__(self) -> str:
+		"""Readable path with forward slashes (avoid as_posix: it calls str())"""
 		return PathlibPath.__str__(self).replace("\\", "/")
+
+	def __repr__(self) -> str:
+		"""Same as str for consistent logging / debug output"""
+		return self.__str__()
 
 	@staticmethod
 	def app_directory() -> Path:
@@ -58,14 +63,20 @@ class Path(PathlibPath):
 		):
 			yield path, path.relative_to(resolved.parent).as_posix()
 
-	def open_w(self):
+	def open_w(self) -> TextIOWrapper:
 		"""Open file to write utf-8 text"""
 		return self.open(mode="w", encoding="utf-8")
 
 	def mk(self) -> bool:
-		"""Create directory if it does not already exist as an accessible dir"""
+		"""Create directory if it does not already exist as an accessible dir.
+
+		Returns True when mkdir ran. Raises FileExistsError if a non-directory
+		already occupies this path.
+		"""
 		if self.is_accessible():
 			return False
+		if (self.exists() or self.is_symlink()) and not self.is_dir():
+			raise FileExistsError(str(self))
 		self.mkdir(parents=True, exist_ok=True)
 		return True
 
@@ -78,9 +89,16 @@ class Path(PathlibPath):
 		if not self.exists() and not self.is_symlink():
 			return
 		if self.is_dir() and not self.is_symlink():
-			for child in self.iterdir():
+			try:
+				children = list(self.iterdir())
+			except OSError:
+				children = []
+			for child in children:
 				child.remove_tree()
-			self.rmdir()
+			try:
+				self.rmdir()
+			except OSError:
+				pass
 		else:
 			self.unlink(missing_ok=True)
 
@@ -90,11 +108,25 @@ class Path(PathlibPath):
 		dst = Path(dst).resolve()
 		if not src.is_dir():
 			raise NotADirectoryError(f"Source is not a directory: {src}")
+		if src == dst:
+			raise ValueError(f"Source and destination are the same: {src}")
+		try:
+			dst.relative_to(src)
+		except ValueError:
+			pass
+		else:
+			raise ValueError(f"Destination is inside source: {dst}")
+		try:
+			src.relative_to(dst)
+		except ValueError:
+			pass
+		else:
+			raise ValueError(f"Source is inside destination: {src}")
 		dst.mkdir(parents=True, exist_ok=True)
 		for path in src.rglob("*"):
 			relative = path.relative_to(src)
 			target = dst / relative
-			if path.is_dir():
+			if path.is_dir() and not path.is_symlink():
 				if echo:
 					echo(f"Creating {target}")
 				target.mkdir(parents=True, exist_ok=True)

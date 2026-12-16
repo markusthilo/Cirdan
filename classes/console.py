@@ -4,9 +4,7 @@
 from time import sleep
 from threading import Thread, Event
 from collections.abc import Callable
-from sys import stderr
 from classes.path import Path
-from classes.settings import Settings
 
 class Rotator:
 	"""Rotating cursor"""
@@ -60,6 +58,7 @@ class IndicatorThread(Thread):
 		self._interval = interval
 		self._kill_event = Event()
 		self._percentage = "0%"
+		self._progress_len = 0
 		super().__init__(daemon=True)
 
 	def run(self) -> None:
@@ -70,8 +69,20 @@ class IndicatorThread(Thread):
 				text = self._message.replace("%", self._percentage, 1).replace("#", frame, 1)
 			else:
 				text = frame
-			self._echo(text, end="\r")
+			pad = max(0, self._progress_len - len(text))
+			line = text + (" " * pad)
+			try:
+				self._echo(line, end="\r", flush=True)
+			except TypeError:
+				self._echo(line, end="\r")
+			self._progress_len = len(text)
 			sleep(self._interval)
+		if self._progress_len:
+			try:
+				self._echo("", end="\n", flush=True)
+			except TypeError:
+				self._echo("", end="\n")
+			self._progress_len = 0
 
 	def set_percentage(self, percentage: int | float | str) -> None:
 		"""Set the percentage (int/float or string, with or without a trailing %)"""
@@ -89,26 +100,39 @@ class Ask:
 	"""Interactive console prompts"""
 
 	@staticmethod
-	def yesno(prompt: str = "Type [y]es or [n]o: ", default: bool | None = None, yes = "yes", no = "no") -> bool:
+	def yesno(
+		prompt: str = "Type [y]es or [n]o: ",
+		default: bool | None = None,
+		yes: str = "yes",
+		no: str = "no",
+	) -> bool:
 		"""Ask a yes/no question; empty input keeps default"""
+		yes_key = (yes or "yes").strip() or "yes"
+		no_key = (no or "no").strip() or "no"
+		yes_opts = (yes_key[0].lower(), yes_key.lower())
+		no_opts = (no_key[0].lower(), no_key.lower())
 		while True:
-			if answer := input(prompt).strip().lower():
-				if answer in (yes[0].lower(), yes.lower()):
-					return True
-				if answer in (no[0].lower(), no.lower()):
-					return False
-			if default is not None:
-				return default
+			answer = input(prompt).strip().lower()
+			if not answer:
+				if default is not None:
+					return default
+				continue
+			if answer in yes_opts:
+				return True
+			if answer in no_opts:
+				return False
 
 	@staticmethod
 	def path(prompt: str = "Enter path: ", default: Path | str | None = None) -> Path:
 		"""Ask for a path; empty input keeps default"""
 		default_path = Path(default).resolve() if default else None
 		while True:
-			if answer := input(prompt).strip().strip('"'):
-				try:
-					return Path(answer).resolve()
-				except ValueError:
-					continue
-			if default_path:
-				return default_path
+			answer = input(prompt).strip().strip('"')
+			if not answer:
+				if default_path is not None:
+					return default_path
+				continue
+			try:
+				return Path(answer).resolve()
+			except (ValueError, OSError, RuntimeError):
+				continue
