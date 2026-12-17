@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run Cirdan on Linux and forward every argument.
+set -e
+dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+exec python3 "$dir/cirdan.py" "$@"
