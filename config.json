@@ -1,7 +1,7 @@
 {
     "paths": {
         "Windows": {
-            "labels_path": "$APP/labels_de.json",
+            "labels_path": "$APP/labels.json",
             "icon_path": "$APP/icons/cirdan.ico",
             "pixmap_path": "$APP/icons/cirdan.png",
             "local_path": "$HOME/AppData/Local/Cirdan/",
@@ -13,7 +13,7 @@
             "import3_path": "P:/Cirdan/test/target/import3/"
         },
         "Linux": {
-            "labels_path": "$APP/labels_de.json",
+            "labels_path": "$APP/labels.json",
             "icon_path": "$APP/icons/cirdan.ico",
             "pixmap_path": "$APP/icons/cirdan.png",
             "local_path": "$HOME/.local/share/Cirdan/",
