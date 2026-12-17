@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run the Linux installer and forward every argument.
+set -e
+dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+exec python3 "$dir/linstaller.py" "$@"

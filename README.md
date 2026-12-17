@@ -6,6 +6,63 @@ Copy source directories into a configured import directory and record an MD5 for
 
 The GUI stays close to a familiar copy tool. The same job can be started from the command line. Windows and Linux are supported. The copy itself is done by the bundled `copymd5` binary (`copymd5.exe` on Windows, `copymd5` on Linux). When a todo uses `upload_prefix`, contents are moved into place with `moveto` / `moveto.exe`. Both tools must sit next to the application.
 
+## Usage
+Launch the GUI. With no source this is the default:
+
+```
+python cirdan.py
+```
+
+Open the GUI with sources already selected:
+
+```
+python cirdan.py -g directory-to-upload
+```
+
+Copy from the console. `-d` names a destination from `config.json`. `-t` names a task from that destination’s todo set. `-p` replaces the configured directory for that destination and requires `-d`. Sources may be directories or loose files; a top-level name can be forced with `-o`.
+
+```
+python cirdan.py -d "Import 1" -t "Task 1" directory-to-upload
+```
+
+Send a status mail and skip the source checks:
+
+```
+python cirdan.py -d "Import 1" -t "Task 1" -m john.doe -n directory-to-upload
+```
+
+`-m` is the mailbox name without the domain (`john.doe` becomes `john.doe@example.net` when `domain` is `example.net`).
+
+Show every option, or print the version:
+
+```
+python cirdan.py -h
+python cirdan.py -v
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-c`, `--config FILE` | Configuration file instead of `config.json` |
+| `-d`, `--destination STRING` | Destination name from `config.json` |
+| `-g`, `--gui` | Force the GUI |
+| `-l`, `--log FILE` | Also write this log file |
+| `-m`, `--mail STRING` | Mail the local part of this address when the copy finishes |
+| `-n`, `--nocheck` | Skip whitelist, blacklist, and path-length checks |
+| `-o`, `--top STRING` | Top-level directory / source name |
+| `-p`, `--path DIRECTORY` | Destination directory, overriding the configured path (needs `-d`) |
+| `-s`, `--subject STRING` | Subject of the status mail |
+| `-t`, `--todo STRING` | Task to apply after the copy (needs `-d`) |
+| `-u`, `--username STRING` | Username written into the trigger file |
+| `-v`, `--version` | Print the version and exit |
+| `-w`, `--wishlist` | Require wishlist files under the top level |
+| `DIRECTORY\|FILE` | Source directories or files. Without any, the GUI opens |
+
+In the GUI, add one or more sources. Each job is copied to `<destination>/<source name>/` (or via `upload_prefix` then `moveto`). A successful copy writes the MD5 table, removes `delete_name` when set, then writes the todo file, metadata, and trigger as configured. Read errors, write errors, and size mismatches are reported.
+
+“Trigger further processing” does the write step for a directory that was uploaded earlier and is still held by `halted_name`.
+
+With the Windows executables, double-click `cirdan.exe`.
+
 ## Requirements
 
 ### Runtime
@@ -43,7 +100,7 @@ chmod +x make-bin.sh
 ./make-bin.sh
 ```
 
-Writes `copymd5` and `moveto` in the repo root (from `c/copymd5_lin.c`, `c/moveto_lin.c`).
+Writes `copymd5`, `moveto`, and `fwrite` in the repo root (from `c/copymd5_lin.c`, `c/moveto_lin.c`, `c/fwrite.c`). `fwrite <string> <file>` writes that string into the file, creating or overwriting it.
 
 ### Windows PE helpers — `make-exe.sh`
 Depends on: MinGW cross-compiler (default `x86_64-w64-mingw32-gcc`). Override with `MINGW_CC` if needed. Can be run on Linux to cross-compile.
@@ -80,13 +137,6 @@ Typical Linux tree (run from source or after install):
 ```
 
 ## Installation
-Clone the repository:
-
-```
-git clone https://codeberg.org/markusthilo/Cirdan.git
-cd Cirdan
-```
-
 Build helpers (and on Windows, the PyInstaller exes) as in **Building** above.
 
 Install from the tree that holds the release (often the directory named by `update_path` in `config.json`). One optional argument is the install directory. If it is omitted, the installer asks.
@@ -154,63 +204,6 @@ The last destination, username, mail address, subject, and the send-mail choice 
 `app` holds product name, description, install directory name, Windows `exe`, Linux `script`, icon/pixmap paths, and desktop `categories`.
 
 `gui` sets padding (`pad_factor`), the window size factors, and the green and red status colours.
-
-## Usage
-Launch the GUI. With no source this is the default:
-
-```
-python cirdan.py
-```
-
-Open the GUI with sources already selected:
-
-```
-python cirdan.py -g directory-to-upload
-```
-
-Copy from the console. `-d` names a destination from `config.json`. `-t` names a task from that destination’s todo set. `-p` replaces the configured directory for that destination and requires `-d`. Sources may be directories or loose files; a top-level name can be forced with `-o`.
-
-```
-python cirdan.py -d "Import 1" -t "Task 1" directory-to-upload
-```
-
-Send a status mail and skip the source checks:
-
-```
-python cirdan.py -d "Import 1" -t "Task 1" -m john.doe -n directory-to-upload
-```
-
-`-m` is the mailbox name without the domain (`john.doe` becomes `john.doe@example.net` when `domain` is `example.net`).
-
-Show every option, or print the version:
-
-```
-python cirdan.py -h
-python cirdan.py -v
-```
-
-| Option | Meaning |
-| --- | --- |
-| `-c`, `--config FILE` | Configuration file instead of `config.json` |
-| `-d`, `--destination STRING` | Destination name from `config.json` |
-| `-g`, `--gui` | Force the GUI |
-| `-l`, `--log FILE` | Also write this log file |
-| `-m`, `--mail STRING` | Mail the local part of this address when the copy finishes |
-| `-n`, `--nocheck` | Skip whitelist, blacklist, and path-length checks |
-| `-o`, `--top STRING` | Top-level directory / source name |
-| `-p`, `--path DIRECTORY` | Destination directory, overriding the configured path (needs `-d`) |
-| `-s`, `--subject STRING` | Subject of the status mail |
-| `-t`, `--todo STRING` | Task to apply after the copy (needs `-d`) |
-| `-u`, `--username STRING` | Username written into the trigger file |
-| `-v`, `--version` | Print the version and exit |
-| `-w`, `--wishlist` | Require wishlist files under the top level |
-| `DIRECTORY\|FILE` | Source directories or files. Without any, the GUI opens |
-
-In the GUI, add one or more sources. Each job is copied to `<destination>/<source name>/` (or via `upload_prefix` then `moveto`). A successful copy writes the MD5 table, removes `delete_name` when set, then writes the todo file, metadata, and trigger as configured. Read errors, write errors, and size mismatches are reported.
-
-“Trigger further processing” does the write step for a directory that was uploaded earlier and is still held by `halted_name`.
-
-With the Windows executables, double-click `cirdan.exe`.
 
 ## Legal Notice
 ### License

@@ -35,7 +35,7 @@ class Config:
 	def __init__(self, path: Path | str | None = None) -> None:
 		"""Read config from ``path``, or ``<app>/config.json`` when omitted."""
 		self.app_path = Path.app_directory()
-		path = Path(path).resolve() if path else self.app_path.joinpath("config.json")
+		path = self._config_file(path)
 		self._repr_name = "Config"
 		with path.open(encoding="utf-8") as fp:
 			for key, value in load(fp).items():
@@ -64,8 +64,33 @@ class Config:
 			return Path().home().joinpath(rest).resolve() if rest else Path().home().resolve()
 		if upper == "$APP" or upper.startswith("$APP/"):
 			rest = normalized[5:] if upper.startswith("$APP/") else ""
-			return self.app_path.joinpath(rest).resolve() if rest else self.app_path.resolve()
+			return self._app_file(rest)
 		return Path(path_value).resolve()
+
+	def _config_file(self, path: Path | str | None) -> Path:
+		"""Config path: explicit, else beside the app, else packed into the exe."""
+		if path:
+			return Path(path).resolve()
+		beside = self.app_path.joinpath("config.json")
+		if beside.is_file():
+			return beside
+		bundled = Path.bundle_directory().joinpath("config.json")
+		return bundled if bundled.is_file() else beside
+
+	def _app_file(self, rest: str) -> Path:
+		"""Resolve a ``$APP`` path, using the packed copy when the app dir has none."""
+		candidate = self.app_path.joinpath(rest) if rest else self.app_path
+		if self._present(candidate, rest):
+			return candidate.resolve()
+		bundled = Path.bundle_directory().joinpath(rest) if rest else Path.bundle_directory()
+		if self._present(bundled, rest):
+			return bundled.resolve()
+		return candidate
+
+	@staticmethod
+	def _present(candidate: Path, rest: str) -> bool:
+		"""True when a ``$APP`` file or the app directory itself is reachable."""
+		return candidate.is_file() if rest else candidate.is_dir()
 
 	def __repr__(self) -> str:
 		"""Multi-line key = value dump for debugging"""
@@ -131,7 +156,7 @@ class Settings(Config):
 		try:
 			super().__init__(config)
 		except Exception as exc:
-			raise ValueError(f"Failed to load configuration from {config}") from exc
+			raise ValueError(f"Failed to load configuration: {exc}") from exc
 		try:
 			with self.labels_path.open(encoding="utf-8") as fp:
 				self.labels = SimpleNamespace(**load(fp))

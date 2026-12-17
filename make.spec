@@ -1,10 +1,18 @@
 # -*- mode: python ; coding: utf-8 -*-
+# Packed so a frozen exe can read them when the folder beside the exe is unreachable.
+
+datas = [
+    ("config.json", "."),
+    ("labels_en.json", "."),
+    ("labels_de.json", "."),
+    ("version.txt", "."),
+]
 
 cirdan_a = Analysis(
     ['cirdan.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=datas,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -38,7 +46,7 @@ installer_a = Analysis(
     ['winstaller.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=datas,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

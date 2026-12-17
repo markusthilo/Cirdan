@@ -49,12 +49,15 @@ class Rsync:
 		"*.sh",
 		"*.spec",
 		"*.exe",
+		"Thumbs.db*",
 		"make-*.py",
 		"__pycache__",
 		"classes/__pycache__",
 		"c",
-		"test",
+		"linstaller.py",
 		"winstaller.py",
+		"linstaller",
+		"fwrite"
 	)
 
 	@property

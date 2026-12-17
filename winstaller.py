@@ -5,7 +5,7 @@ from sys import stderr
 from argparse import ArgumentParser
 from shutil import rmtree
 from subprocess import Popen, PIPE, DEVNULL, STARTUPINFO, STARTF_USESHOWWINDOW, run, CompletedProcess, list2cmdline
-from ctypes import windll
+from ctypes import byref, c_int, c_void_p, c_wchar_p, create_unicode_buffer, windll, wintypes
 from msvcrt import getwch, kbhit
 from time import monotonic, sleep
 from traceback import format_exc
@@ -38,17 +38,43 @@ class Elevation:
 			return False
 
 	@staticmethod
+	def _for_runas(path: Path | str) -> str:
+		"""Absolute path ShellExecute ``runas`` can open.
+
+		``str(Path)`` is forward-slash, and ``runas`` returns 2 for that.
+		A mapped drive is rewritten to UNC: the elevation service has no
+		user drive letters, so ``P:\\...`` is also error 2.
+		"""
+		native = Path(path).resolve().win32()
+		if native.startswith("\\\\?\\UNC\\"):
+			native = "\\\\" + native[8:]
+		elif native.startswith("\\\\?\\"):
+			native = native[4:]
+		if len(native) < 3 or native[1] != ":":
+			return native
+		remote = create_unicode_buffer(32767)
+		size = wintypes.DWORD(32767)
+		if windll.mpr.WNetGetConnectionW(native[:2], remote, byref(size)) != 0 or not remote.value:
+			return native
+		return remote.value.rstrip("\\") + native[2:]
+
+	@staticmethod
 	def relaunch(destination: Path) -> None:
 		"""Re-launch this installer elevated (UAC prompt) and exit the current process."""
-		exe = Path.executable()
+		running_python = Path.executable().name.lower().startswith("python")
+		exe = Elevation._for_runas(Path.executable())
+		params: list[str] = []
+		if running_python:
+			params.append(Elevation._for_runas(Path(__file__).resolve()))
+		params.append(Elevation._for_runas(destination))
 		# Absolute paths: elevated child often starts with cwd System32
-		params = [str(Path(__file__).resolve())] if exe.name.lower().startswith("python") else list[str]()
-		params.append(str(Path(destination).resolve()))
-		rc = int(windll.shell32.ShellExecuteW(
-			None, "runas", str(exe.resolve()), list2cmdline(params), str(Path.app_directory()), 1
-		))
+		work = Elevation._for_runas(Path.app_directory())
+		shell = windll.shell32.ShellExecuteW
+		shell.argtypes = [c_void_p, c_wchar_p, c_wchar_p, c_wchar_p, c_wchar_p, c_int]
+		shell.restype = c_void_p
+		rc = int(shell(None, "runas", exe, list2cmdline(params), work, 1) or 0)
 		if rc <= 32:
-			raise RuntimeError(f"Could not elevate (ShellExecuteW returned {rc})")
+			raise RuntimeError(f"Could not elevate (ShellExecuteW returned {rc}): {exe}")
 		raise SystemExit(0)
 
 class RoboCopyMirror:
@@ -74,10 +100,16 @@ class RoboCopyMirror:
 		".*",
 		"*.sh",
 		"*.spec",
+		"Thumbs.db*",
 		"make-*.py",
 		"linstaller.py",
-		"copymd5",	# Linux ELF
-		"moveto",	# Linux ELF
+		"winstaller.py",
+		"winstaller.exe",
+		"cirdan",
+		"linstaller",
+		"copymd5",
+		"moveto",
+		"fwrite"
 	)
 
 	@property
@@ -90,14 +122,27 @@ class RoboCopyMirror:
 			"/xf", *self.EXCLUDE_FILES,
 		]
 
+	def _robocopy_skips(self, rel: Path) -> bool:
+		"""True when /xd or /xf will not copy this path"""
+		from fnmatch import fnmatch
+		for part in rel.parts:
+			for pat in self.EXCLUDE_DIRS:
+				if "\\" not in pat and fnmatch(part, pat):
+					return True
+		rel_s = rel.as_posix()
+		for pat in self.EXCLUDE_DIRS:
+			norm = pat.replace("\\", "/")
+			if "/" in norm and (rel_s == norm or rel_s.startswith(norm + "/")):
+				return True
+		return any(fnmatch(rel.name, pat) for pat in self.EXCLUDE_FILES)
+
 	def _unusable_on_windows(self) -> list[Path]:
-		"""Source names Windows cannot create"""
+		"""Source names Windows cannot create, ignoring paths robocopy will skip"""
 		invalid = '<>:"/\\|?*'
-		skip = {"__pycache__", "test", "c"}
 		found: list[Path] = []
 		for path in self.source.rglob("*"):
 			rel = path.relative_to(self.source)
-			if any(part.startswith(".") or part in skip for part in rel.parts):
+			if self._robocopy_skips(rel):
 				continue
 			if any(ord(ch) < 32 or ch in invalid for ch in path.name):
 				found.append(rel)
