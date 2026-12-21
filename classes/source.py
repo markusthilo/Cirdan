@@ -108,9 +108,10 @@ class Source:
 		``(path, length)`` when over ``max_path_length``. Does not update
 		``self.size`` / ``sub_dirs`` if ``kill`` is set mid-scan.
 		"""
-		path = self.sub_dir(arg)
+		path = self.sub_dir(arg)	
 		if not path:
-			raise ValueError(self._labels.not_a_valid_directory.replace("#", str(arg)))
+			yield arg, ValueError(self._labels.not_a_valid_directory.replace("#", str(arg)))
+			return
 		if path.name in self.sub_dirs:
 			self.rm_sub_dir(path.name)
 		size = Size(0)
@@ -197,8 +198,8 @@ class Source:
 				try:
 					if self.add_sub_file(path):
 						yield path.relative_to(self.top_dir_path), None
-				except ValueError:
-					pass
+				except Exception as ex:
+					yield path.relative_to(self.top_dir_path), ex
 
 	def get_sub_dir_list(self) -> list[str]:
 		"""Sorted subdirectory names"""
